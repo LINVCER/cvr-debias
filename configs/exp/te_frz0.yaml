@@ -1,0 +1,7 @@
+# 2.1c-① 接线复核：冻结 w≡1/6，epochs=0 只验证 epoch 0 = 1.1 基线 0.568111
+name: te_frz0
+overrides:
+  te.enabled: true
+  train.epochs: 0
+  train.batch_size: 1024
+  model.wide_mode: frozen

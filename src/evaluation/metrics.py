@@ -130,6 +130,7 @@ def pcoc(labels, probs) -> float:
 
 def binary_metrics(labels, probs, groups=None, n_bins: int = 10) -> dict:
     """单空间指标一次性输出。"""
+    p = np.asarray(probs).ravel()
     out = {
         "auc": auc_score(labels, probs),
         "pr_auc": average_precision(labels, probs),
@@ -137,6 +138,8 @@ def binary_metrics(labels, probs, groups=None, n_bins: int = 10) -> dict:
         "pcoc": pcoc(labels, probs),
         "n": int(np.asarray(labels).size),
         "pos_rate": float(np.asarray(labels).mean()),
+        # 唯一分数个数：分数大量并列时 AUC/AP 的分辨率受此限制，只记录不改 AP 算法
+        "n_unique_scores": int(np.unique(p).size),
     }
     if groups is not None:
         g, ratio = gauc(labels, probs, groups)
@@ -149,8 +152,19 @@ def bias_and_mse(pred, pseudo_truth) -> dict:
     """半合成全标签集上直接度量真实偏差。
 
     真实数据上永远拿不到这两个数，因此只做方法间的相对比较，绝对数值不作结论。
+
+    `var` 是误差的方差（ddof=0），因此恒有 `mse = bias² + var`；`mse_bias2_var_gap`
+    记下这条恒等式的残差（浮点误差量级），用于事后确认三项是同一批样本算出来的。
     """
     pred = np.asarray(pred).ravel().astype(float)
     truth = np.asarray(pseudo_truth).ravel().astype(float)
     diff = pred - truth
-    return {"bias": float(diff.mean()), "mse": float((diff ** 2).mean())}
+    bias = float(diff.mean())
+    var = float(((diff - bias) ** 2).mean())
+    mse = float((diff ** 2).mean())
+    return {
+        "bias": bias,
+        "var": var,
+        "mse": mse,
+        "mse_bias2_var_gap": float(abs(mse - (bias ** 2 + var))),
+    }

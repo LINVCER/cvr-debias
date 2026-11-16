@@ -1,0 +1,6 @@
+# 2.1c：wide 直连训练 8 epoch（塔宽、维度、词表均不改，见 14 号 D7）
+name: te_8ep
+overrides:
+  te.enabled: true
+  train.epochs: 8
+  train.batch_size: 1024

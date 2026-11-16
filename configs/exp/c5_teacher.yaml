@@ -1,0 +1,19 @@
+# C5 教师模型（14 号 §5.1）：MLP-CVR 架构，但换一套配置（dim 32、加深一层），
+# 与主表 MLP-CVR 基线（emb 16 / [64, 32]）不同构，避免 R7 被问「教师就是选手之一」。
+# 用途：只在点击空间上产出伪真值 p*（build_semisynth 的 --teacher），不参与主表比较。
+# 前提：D1/D2/D7 特征定稿、主表重跑启动之后再训（14 号 §5.1、18 号步骤 7）。
+name: c5_teacher
+overrides:
+  te.enabled: false
+  train.epochs: 10
+  train.batch_size: 16384
+  train.num_workers: 2
+  train.eval_split: val
+  model.emb_dim: 32
+  model.hidden: [128, 64, 32]
+  # 教师不需要温度/截断：p* 直接取 sigmoid(cvr_logit)，多一层校准反而引入额外偏差
+  calibration.enabled: false
+  early_stopping.enabled: true
+  early_stopping.monitor: val_cvr_logloss
+  early_stopping.patience: 2
+  early_stopping.min_delta: 0.0001

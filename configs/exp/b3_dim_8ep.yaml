@@ -1,0 +1,12 @@
+# 批次 3-②：只改维度与塔宽，不注入目标编码（model=esmm，结构不变）
+# 维度按词表基数分档：高基数域 8 维（101/110_14/127_14/205）、
+# 强信号 6 域 24 维（206/508/210/853/216/207）、其余 16 维、低基数域 4 维；
+# 塔宽 64/32 → 256/128。23 维顺序严格对应 vocab.json 的 fields。
+name: b3_dim_8ep
+overrides:
+  te.enabled: false
+  train.epochs: 8
+  train.batch_size: 1024
+  train.eval_split: val
+  model.emb_dim: [8, 16, 8, 4, 4, 4, 4, 4, 4, 8, 4, 4, 16, 8, 24, 24, 24, 24, 4, 24, 16, 16, 24]
+  model.hidden: [256, 128]

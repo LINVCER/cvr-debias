@@ -1,6 +1,7 @@
-# AliExpress 五国（NL / ES / FR / US / RU）：跳数据集泛化验证，本科口径为可选加分。
+# ⚠️ 未接入：当前代码库没有任何模块读取本文件（2026-11-11 核对）。
+# 这里只保留 AliExpress 五国泛化验证的配置草案（本科口径为可选加分）；
+# 启用前必须先写对应的数据准备与训练入口，否则不得在论文或复现清单里声称已支持。
 countries: [NL, ES, FR, US, RU]
 raw_dir: /data/aliexpress
-# 数值特征需分桶或标准化，与 Ali-CCP 的纯稀疏管道不同，特征层必须从一开始可配置
 numeric_binning: true
 n_bins: 32

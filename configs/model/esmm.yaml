@@ -1,3 +1,5 @@
 # ESMM：共享 embedding，在全空间监督 CTR 与 CTCVR，pCVR 隐式学得
+# backbone: deep_wide（默认） / wide_only（CTR+CVR 两头走目标编码加性）
+backbone: deep_wide
 emb_dim: 16
 hidden: [64, 32]

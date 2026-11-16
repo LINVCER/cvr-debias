@@ -1,7 +1,36 @@
 # 10% 采样集：按用户 ID 哈希采样（不是行级随机），用于调参与开发自测
 # 只从 L2 成品层抽样，产物落 L3；论文数字一律来自全量 L2
-base: aliccp
-sample_ratio: 0.1
-sample_key: user_id
+#
+# 注意：`base: aliccp` 只是注释性标记，Hydra 不会自动合并，字段必须写全。
+data_root: data/aliccp
 dirs:
+  raw: data/aliccp/00_raw
+  interim: data/aliccp/10_interim
+  processed: data/aliccp/20_processed
   sample: data/aliccp/30_sample
+  semisynth: data/aliccp/40_semisynth
+  reports: data/aliccp/90_reports
+# val 已按真实 uid 重切（14 号 D9a）：旧 train 与旧 val 都作为 train 的源，
+# 读分片时按 uid % 100 >= 5 跳过划入新 val 的行，不额外落盘。
+train_shards:
+  - data/aliccp/30_sample/train
+  - data/aliccp/30_sample/val
+train_uid_filter: {mod: 100, keep_min: 5}
+# 新 val：uid % 100 < 5，独一份物化（旧 30_sample/val 只是 train 的第二个源）
+val_shards: data/aliccp/30_sample/val_uid
+test_shards: data/aliccp/30_sample/test
+# 词表沿用全量 L2：采样集不重新建词，保证 id 空间与全量一致
+vocab: data/aliccp/20_processed/vocab.json
+label_cols: [click, conversion]
+seps:
+  feature: "\x01"
+  field: "\x02"
+  weight: "\x03"
+# 采样集真值（E22 + E42 重切后）：train 4,019,717 / val 210,271；test 未动
+expected:
+  train: {exposure: 4019717, click: 156181, conversion: 841}
+  val: {exposure: 210271, click: 8244, conversion: 40}
+  test: {exposure: 4301660, click: 167345, conversion: 919}
+sample_ratio: 0.1
+# 旧切分键（user_id = 公共特征组索引）；val 重切后按真实 uid 分组，见 train_uid_filter
+sample_key: user_id

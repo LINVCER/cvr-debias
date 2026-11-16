@@ -1,0 +1,92 @@
+# 第 6 章集群实验：1 master + N worker 的 Spark Standalone 伪分布式集群
+# 由 Ubuntu WSL 内的 Docker Engine 启动（Docker Desktop 后端在本机不稳定，见报告"环境"一节）
+# 用法（在 WSL 内以 root 执行）：
+#   docker compose -f /mnt/e/BISHE/experiments/20261111-cluster/docker-compose.yml up -d spark-master spark-worker-1
+# 三个 worker 的服务名/主机名固定，便于 Spark master 通过 Docker DNS 回连，避免 scale 时主机名不可解析。
+
+name: spark-bench
+
+x-spark-base: &spark-base
+  image: apache/spark:3.5.9
+  user: root
+  volumes:
+    - /opt/bench:/work/bench
+    - /mnt/e/BISHE/experiments/20261111-cluster/scripts:/work/scripts:ro
+
+services:
+  spark-master:
+    <<: *spark-base
+    hostname: spark-master
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.master.Master
+      - --host
+      - spark-master
+      - --port
+      - "7077"
+      - --webui-port
+      - "8080"
+    ports:
+      - "18080:8080"
+    mem_limit: 1600m
+    cpus: 2
+
+  spark-worker-1:
+    <<: *spark-base
+    hostname: spark-worker-1
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - spark://spark-master:7077
+      - --host
+      - spark-worker-1
+      - --cores
+      - "2"
+      - --memory
+      - 1150m
+      - --webui-port
+      - "8081"
+    depends_on:
+      - spark-master
+    mem_limit: 1400m
+    cpus: 2
+
+  spark-worker-2:
+    <<: *spark-base
+    hostname: spark-worker-2
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - spark://spark-master:7077
+      - --host
+      - spark-worker-2
+      - --cores
+      - "2"
+      - --memory
+      - 1150m
+      - --webui-port
+      - "8081"
+    depends_on:
+      - spark-master
+    mem_limit: 1400m
+    cpus: 2
+
+  spark-worker-3:
+    <<: *spark-base
+    hostname: spark-worker-3
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - spark://spark-master:7077
+      - --host
+      - spark-worker-3
+      - --cores
+      - "2"
+      - --memory
+      - 1150m
+      - --webui-port
+      - "8081"
+    depends_on:
+      - spark-master
+    mem_limit: 1400m
+    cpus: 2

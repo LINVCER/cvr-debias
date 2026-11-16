@@ -1,0 +1,4 @@
+nodes,reps,elapsed_mean_sec,elapsed_min_sec,elapsed_max_sec,speedup,efficiency
+1,2,253.89,253.36,254.42,1.0000,1.0000
+2,2,153.77,153.63,153.90,1.6511,0.8256
+3,2,120.22,119.81,120.63,2.1119,0.7040

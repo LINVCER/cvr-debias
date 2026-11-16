@@ -1,4 +1,6 @@
 # MMoE：专家分解 + 门控缓解任务冲突，但不触及 SSB（结构对照）
+# backbone: deep_wide（默认） / wide_only；与 esmm 同口径接 WideMixin（14 号 D14）
+backbone: deep_wide
 emb_dim: 16
 expert_dim: 32
 n_experts: 8

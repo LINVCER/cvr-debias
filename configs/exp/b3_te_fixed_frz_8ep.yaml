@@ -1,0 +1,11 @@
+# 批次 3 补充格 ②-frozen：TE + 固定任务权重 + wide 权重冻结（w≡1/6）
+# 相对 b3_te_fixed_8ep 只动 wide_mode 一个变量（free → frozen）
+name: b3_te_fixed_frz_8ep
+overrides:
+  te.enabled: true
+  train.epochs: 8
+  train.batch_size: 1024
+  train.eval_split: val
+  loss.weighting: fixed
+  loss.weights: {ctr: 1.0, ctcvr: 1.0}
+  model.wide_mode: frozen

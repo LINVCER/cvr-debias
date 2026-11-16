@@ -76,6 +76,7 @@ def select_alpha(
     click_t = torch.as_tensor(click, dtype=torch.float32)
     calib = torch.sigmoid(logits / float(temperature))
     best = {"alpha": 0.0, "tau": 0.0, "score": float("inf")}
+    candidates = []
     for a in alphas:
         tau = select_tau(logits, temperature, a)
         e = calib.clamp_min(max(tau, EPS))
@@ -84,7 +85,14 @@ def select_alpha(
             rel_var = float(pos_w.var(unbiased=False) / pos_w.mean().pow(2))
         else:
             rel_var = 0.0
-        score = ece(click_t.numpy(), e.numpy()) + var_weight * rel_var
+        ece_a = float(ece(click_t.numpy(), e.numpy()))
+        score = ece_a + var_weight * rel_var
+        # REC-2：分量逐 α 留存，图 8 的单峰曲线只能靠这组数画，事后无法补算
+        candidates.append({
+            "alpha": float(a), "tau": float(tau), "ece": ece_a,
+            "rel_var": rel_var, "score": float(score),
+        })
         if score < best["score"]:
             best = {"alpha": float(a), "tau": float(tau), "score": float(score)}
+    best["candidates"] = candidates
     return best

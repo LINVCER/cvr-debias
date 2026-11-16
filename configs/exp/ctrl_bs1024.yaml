@@ -1,0 +1,7 @@
+# 2.1c 对照：不带 te，其余与 te_frz 完全一致（bs=1024 / lr=1e-3 / 8 epoch / seed0）
+# 目的：排除「批大小未对齐」混淆——smoke_batch1 的 10% ESMM 用的是 bs=16384
+name: ctrl_bs1024
+overrides:
+  te.enabled: false
+  train.epochs: 8
+  train.batch_size: 1024

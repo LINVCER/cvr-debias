@@ -41,3 +41,17 @@ def test_shape_validation():
         assert "期望形状" in str(exc)
     else:
         raise AssertionError("应拒绝域数不匹配的输入")
+
+
+def test_per_field_dims():
+    """批次 3-②：emb_dim 允许逐域列表，out_dim 为各域维度之和。"""
+    bank = EmbeddingBank([10, 20, 30], dim=[4, 8, 2])
+    assert [int(t.weight.shape[1]) for t in bank.tables] == [4, 8, 2]
+    assert bank.out_dim == 14
+    assert bank(torch.zeros(2, 3, 2, dtype=torch.long)).shape == (2, 14)
+    try:
+        EmbeddingBank([10, 20], dim=[4, 8, 2])
+    except ValueError as exc:
+        assert "长度" in str(exc)
+    else:
+        raise AssertionError("应拒绝与域数不一致的 dim 列表")

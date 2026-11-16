@@ -1,0 +1,87 @@
+{
+  "event_log": "/opt/bench/events/app-20261111091957-0012",
+  "app_id": "app-20261111091957-0012",
+  "app_name": "dwd-bench-native-native_n3_r2",
+  "app_duration_sec": 139.5,
+  "stages": [
+    {
+      "stage_id": 0,
+      "stage_name": "csv at NativeMethodAccessorImpl.java:0",
+      "tasks": 1,
+      "task_cpu_sec": 1.23,
+      "max_task_sec": 1.23,
+      "input_bytes": 65536,
+      "output_bytes": 0,
+      "shuffle_read_bytes": 0,
+      "shuffle_write_bytes": 0,
+      "failed": 0,
+      "num_tasks_planned": 1,
+      "wall_sec": 2.376
+    },
+    {
+      "stage_id": 1,
+      "stage_name": "save at NativeMethodAccessorImpl.java:0",
+      "tasks": 48,
+      "task_cpu_sec": 692.52,
+      "max_task_sec": 21.75,
+      "input_bytes": 3171504626,
+      "output_bytes": 504962189,
+      "shuffle_read_bytes": 0,
+      "shuffle_write_bytes": 0,
+      "failed": 0,
+      "num_tasks_planned": 48,
+      "wall_sec": 119.224
+    },
+    {
+      "stage_id": 2,
+      "stage_name": "parquet at NativeMethodAccessorImpl.java:0",
+      "tasks": 1,
+      "task_cpu_sec": 0.05,
+      "max_task_sec": 0.05,
+      "input_bytes": 0,
+      "output_bytes": 0,
+      "shuffle_read_bytes": 0,
+      "shuffle_write_bytes": 0,
+      "failed": 0,
+      "num_tasks_planned": 1,
+      "wall_sec": 0.128
+    },
+    {
+      "stage_id": 3,
+      "stage_name": "count at NativeMethodAccessorImpl.java:0",
+      "tasks": 12,
+      "task_cpu_sec": 3.28,
+      "max_task_sec": 0.44,
+      "input_bytes": 604766,
+      "output_bytes": 0,
+      "shuffle_read_bytes": 0,
+      "shuffle_write_bytes": 0,
+      "failed": 0,
+      "num_tasks_planned": 12,
+      "wall_sec": 0.881
+    },
+    {
+      "stage_id": 5,
+      "stage_name": "count at NativeMethodAccessorImpl.java:0",
+      "tasks": 1,
+      "task_cpu_sec": 0.16,
+      "max_task_sec": 0.16,
+      "input_bytes": 0,
+      "output_bytes": 0,
+      "shuffle_read_bytes": 708,
+      "shuffle_write_bytes": 0,
+      "failed": 0,
+      "num_tasks_planned": 1,
+      "wall_sec": 0.335
+    }
+  ],
+  "totals": {
+    "tasks": 63,
+    "task_cpu_sec": 697.24,
+    "input_bytes": 3172174928,
+    "output_bytes": 504962189,
+    "shuffle_read_bytes": 708,
+    "shuffle_write_bytes": 0,
+    "stage_wall_sec": 122.94
+  }
+}

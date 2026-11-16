@@ -1,0 +1,10 @@
+# 批次 3 补充格 ①-fixed：TE + 固定权重（CTR 与 CTCVR 各 1.0），bs 仍 1024
+# 目的：隔离「损失权重方案」——与 b3_te_8ep 只差 weighting 一项
+name: b3_te_fixed_8ep
+overrides:
+  te.enabled: true
+  train.epochs: 8
+  train.batch_size: 1024
+  train.eval_split: val
+  loss.weighting: fixed
+  loss.weights: {ctr: 1.0, ctcvr: 1.0}

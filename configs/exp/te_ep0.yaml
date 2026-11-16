@@ -1,0 +1,7 @@
+# 2.1b 接线判定：不训练（epochs=0），直接评估初始化状态。
+# 期望 test CTR AUC 恰好等于 1.1 的 6 域加性基线（全量 train 表、α=20、同 slot0）。
+name: te_ep0
+overrides:
+  te.enabled: true
+  train.epochs: 0
+  train.batch_size: 1024

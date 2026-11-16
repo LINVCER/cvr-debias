@@ -1,0 +1,8 @@
+# 2.1c-②：w = softmax(θ)，θ 零初始化（起点恰为 1/6，是 ① 的严格推广）
+# 与 ① 唯一差异是 w 可学；lr 未分组，仍为塔的 1e-3（记录里须注明可比性口径）
+name: te_sm
+overrides:
+  te.enabled: true
+  train.epochs: 8
+  train.batch_size: 1024
+  model.wide_mode: softmax

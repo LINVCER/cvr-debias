@@ -1,0 +1,7 @@
+# 2.1c-①：冻结 wide 权重 w≡1/6，wide 恒为 6 域 te_logit 均值，deep 只学残差
+name: te_frz
+overrides:
+  te.enabled: true
+  train.epochs: 8
+  train.batch_size: 1024
+  model.wide_mode: frozen

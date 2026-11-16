@@ -1,0 +1,19 @@
+# 全量主表（批次 5）的 mlp_cvr 配置：纯 CVR 基线，图 4 最左点。
+#
+# 与 b5_full 的差别是 mlp_cvr 没有 WideMixin 契约，接不了 n_wide=6（2026-11-13
+# 全量发车时首轮 5 个 run 全部 TypeError），因此与批次 4 的 b4_frozen_es_mlp 同口径：
+# 不补 wide、不补 CTR 头、calibration 关闭、早停用自身原生目标 val CVR logloss。
+# 数据侧与 b5_full 相同（--data aliccp 覆盖）。
+name: b5_full_mlp
+overrides:
+  te.enabled: false
+  train.epochs: 8
+  train.batch_size: 1024
+  train.eval_split: val
+  loss.weighting: fixed
+  loss.weights: {cvr: 1.0}
+  calibration.enabled: false
+  early_stopping.enabled: true
+  early_stopping.monitor: val_cvr_logloss
+  early_stopping.patience: 2
+  early_stopping.min_delta: 0.0001

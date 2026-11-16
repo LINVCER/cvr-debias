@@ -1,0 +1,12 @@
+{
+  "left": "/work/bench/out/native_n1_r1_limit200000",
+  "right": "/work/bench/out/udf_n1_r1_limit200000",
+  "schema_equal": true,
+  "left_schema": "struct<row_no:bigint,click:int,conversion:int,user_id:string,f_205:array<string>,f_206:array<string>,f_207:array<string>,f_210:array<string>,f_216:array<string>,f_301:array<string>,f_508:array<string>,f_509:array<string>,f_702:array<string>,f_853:array<string>>",
+  "right_schema": "struct<row_no:bigint,click:int,conversion:int,user_id:string,f_205:array<string>,f_206:array<string>,f_207:array<string>,f_210:array<string>,f_216:array<string>,f_301:array<string>,f_508:array<string>,f_509:array<string>,f_702:array<string>,f_853:array<string>>",
+  "left_rows": 200000,
+  "right_rows": 200000,
+  "rows_only_in_left": 0,
+  "rows_only_in_right": 0,
+  "identical": true
+}

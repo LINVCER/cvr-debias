@@ -1,0 +1,3 @@
+mode,reps,elapsed_mean_sec,elapsed_min_sec,elapsed_max_sec,stage_cpu_mean_sec,ratio_vs_native
+native,2,153.77,153.63,153.90,595.91,1.0000
+udf,2,151.19,148.96,153.42,582.89,0.9833

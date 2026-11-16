@@ -7,12 +7,13 @@ exp: smoke
 
 train:
   epochs: 3
-  batch_size: 1024
+  # 默认与正式口径对齐：16384 是 E30（30 runs）与 smoke_batch1（10% ESMM，CTR AUC 0.5478）
+  # metrics.config 里实际记录的生效值；需要小批的 exp 显式覆盖（te_*、ctrl_bs1024 仍写 1024）
+  batch_size: 16384
   lr: 0.001
   seed: 0
   device: cuda
   num_workers: 0
-  val_ratio: 0.05
   run_dir: artifacts/runs
   ckpt_dir: artifacts/models
   # 消融：把指定域的 id 全置 0（PAD），例如 train.drop_fields=[101]
@@ -22,5 +23,32 @@ calibration:
   enabled: true
   # α 只在验证集上选，准则不是 AUC，而是校准误差与权重方差的加权和
   alphas: [0.001, 0.005, 0.01, 0.05]
-  refit_every: 1
   var_weight: 0.5
+
+# 早停（02 §6 承诺「早停轮数在验证集上定」，此前实现缺失）。
+# 默认关闭，避免改变既有一切 run 的复现口径；批次 4 的配置显式开启。
+# monitor 不提供代码默认值：开启时必须由配置显式声明。
+#   有 CTR 通路的五个配置 → val_ctr_auc（CTR 损失逐项相同，对该指标中立）
+#   mlp_cvr（无 CTR 通路）→ val_cvr_logloss（点击空间，即该基线自身的训练目标）
+# 候选集包含训练前的初始状态（epoch 0），全程劣于基线时自动选回 deep≡0 的加性主干。
+early_stopping:
+  enabled: false
+  # monitor 故意不给默认值：开启早停的配置必须显式写
+  #   early_stopping.monitor: val_ctr_auc   # 有 CTR 通路的配置
+  #   early_stopping.monitor: val_cvr_logloss  # mlp_cvr
+  patience: 2
+  min_delta: 0.0001
+
+# 目标编码 wide 直连（14 号 D7 / 批次 2 的 2.1）
+# 表由 src.features.target_encoding 在 train 上建，不含 val/test 统计
+te:
+  enabled: false
+  # 2026-11-11 val 按 uid 重切后在新 train（旧 train + 旧 val，跳过 val 行）上重建；
+  # 旧表 artifacts/te/aliccp_10p_f6.npz 保留作对照（E35/E42）
+  #
+  # 字符串 = 只接 CTR 头（批次 2/3 口径）；映射 = 各头单独建表（批次 4 wide-only 主干）：
+  # tables:
+  #   ctr: artifacts/te/aliccp_10p_f6_uid.npz          # label=click
+  #   cvr: artifacts/te/aliccp_10p_f6_uid_cvr.npz      # label=conversion, filter click=1
+  #   imp: artifacts/te/aliccp_10p_f6_uid_imp.npz      # 同 CVR 口径
+  tables: artifacts/te/aliccp_10p_f6_uid.npz

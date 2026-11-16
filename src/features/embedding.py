@@ -23,15 +23,22 @@ class EmbeddingBank(nn.Module):
         if not field_dims:
             raise ValueError("field_dims 不能为空")
         self.field_dims = [int(d) for d in field_dims]
-        self.dim = int(dim)
+        # dim 支持单值（全域统一）与逐域列表（批次 3 维度实验：高基数域降维、强信号域升维）
+        dims = ([int(dim)] * len(self.field_dims)
+                if isinstance(dim, (int, float))
+                else [int(d) for d in dim])
+        if len(dims) != len(self.field_dims):
+            raise ValueError(f"dim 列表长度 {len(dims)} 与域数 {len(self.field_dims)} 不一致")
+        self.dims = dims
+        self.dim = dims[0] if len(set(dims)) == 1 else None
         self.max_len = int(max_len)
-        self.tables = nn.ModuleList([nn.Embedding(d, self.dim) for d in self.field_dims])
+        self.tables = nn.ModuleList([nn.Embedding(d, k) for d, k in zip(self.field_dims, dims)])
         for table in self.tables:
             nn.init.normal_(table.weight, std=0.01)
             # PAD(id=0) 置零：它是补齐位，不参与梯度，也保证 masked mean 的分子只含真实值
             with torch.no_grad():
                 table.weight[0].zero_()
-        self.out_dim = self.dim * len(self.field_dims)
+        self.out_dim = sum(dims)
 
     def forward(self, ids: torch.Tensor) -> torch.Tensor:
         """[B, F, K] → masked mean pooling → [B, F * dim] 拼接特征。

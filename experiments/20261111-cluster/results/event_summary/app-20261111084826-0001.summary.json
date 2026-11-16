@@ -1,0 +1,101 @@
+{
+  "event_log": "/opt/bench/events/app-20261111084826-0001",
+  "app_id": "app-20261111084826-0001",
+  "app_name": "dwd-bench-native-native_n1_r1_limit200000",
+  "app_duration_sec": 143.69,
+  "stages": [
+    {
+      "stage_id": 0,
+      "stage_name": "csv at NativeMethodAccessorImpl.java:0",
+      "tasks": 1,
+      "task_cpu_sec": 1.38,
+      "max_task_sec": 1.38,
+      "input_bytes": 65536,
+      "output_bytes": 0,
+      "shuffle_read_bytes": 0,
+      "shuffle_write_bytes": 0,
+      "failed": 0,
+      "num_tasks_planned": 1,
+      "wall_sec": 2.535
+    },
+    {
+      "stage_id": 1,
+      "stage_name": "save at NativeMethodAccessorImpl.java:0",
+      "tasks": 48,
+      "task_cpu_sec": 237.09,
+      "max_task_sec": 9.45,
+      "input_bytes": 2497991154,
+      "output_bytes": 0,
+      "shuffle_read_bytes": 0,
+      "shuffle_write_bytes": 0,
+      "failed": 0,
+      "num_tasks_planned": 48,
+      "wall_sec": 120.845
+    },
+    {
+      "stage_id": 3,
+      "stage_name": "save at NativeMethodAccessorImpl.java:0",
+      "tasks": 1,
+      "task_cpu_sec": 3.89,
+      "max_task_sec": 3.89,
+      "input_bytes": 0,
+      "output_bytes": 8565386,
+      "shuffle_read_bytes": 0,
+      "shuffle_write_bytes": 0,
+      "failed": 0,
+      "num_tasks_planned": 1,
+      "wall_sec": 4.237
+    },
+    {
+      "stage_id": 4,
+      "stage_name": "parquet at NativeMethodAccessorImpl.java:0",
+      "tasks": 1,
+      "task_cpu_sec": 0.04,
+      "max_task_sec": 0.04,
+      "input_bytes": 0,
+      "output_bytes": 0,
+      "shuffle_read_bytes": 0,
+      "shuffle_write_bytes": 0,
+      "failed": 0,
+      "num_tasks_planned": 1,
+      "wall_sec": 0.311
+    },
+    {
+      "stage_id": 5,
+      "stage_name": "count at NativeMethodAccessorImpl.java:0",
+      "tasks": 2,
+      "task_cpu_sec": 0.45,
+      "max_task_sec": 0.23,
+      "input_bytes": 25208,
+      "output_bytes": 0,
+      "shuffle_read_bytes": 0,
+      "shuffle_write_bytes": 0,
+      "failed": 0,
+      "num_tasks_planned": 2,
+      "wall_sec": 0.447
+    },
+    {
+      "stage_id": 7,
+      "stage_name": "count at NativeMethodAccessorImpl.java:0",
+      "tasks": 1,
+      "task_cpu_sec": 0.1,
+      "max_task_sec": 0.1,
+      "input_bytes": 0,
+      "output_bytes": 0,
+      "shuffle_read_bytes": 115,
+      "shuffle_write_bytes": 0,
+      "failed": 0,
+      "num_tasks_planned": 1,
+      "wall_sec": 0.268
+    }
+  ],
+  "totals": {
+    "tasks": 54,
+    "task_cpu_sec": 242.95,
+    "input_bytes": 2498081898,
+    "output_bytes": 8565386,
+    "shuffle_read_bytes": 115,
+    "shuffle_write_bytes": 0,
+    "stage_wall_sec": 128.64
+  }
+}

@@ -1,0 +1,21 @@
+# 批次 4 共享配置（五个有 CTR 通路的配置）：frozen-w + 早停
+# 批次 3 的 D7 轨迹复核（E49）已落在第一支：没有早停，不是 deep 有害；R2 不触发。
+# 因此批次 4 用 frozen-w（w≡1/6）而不是 wide-only，主表差异只来自损失层。
+#
+# 本文件被五个配置共用：esmm/esmm、mmoe/esmm、uc_escm/{ips,dr,vrdr}。
+# mlp_cvr 无 CTR 通路，走 b4_frozen_es_mlp.yaml（不补 wide、不补 CTR 头）。
+name: b4_frozen_es
+overrides:
+  te.enabled: true
+  model.wide_mode: frozen
+  train.epochs: 8
+  train.batch_size: 1024
+  train.eval_split: val
+  loss.weighting: fixed
+  # 各损失只取自己声明的任务；多写的键被 FixedWeighting 忽略。
+  # 五个配置的 CTR 项都是 bce_logits(ctr_logit, click) 且权重 1.0，逐项相同。
+  loss.weights: {ctr: 1.0, ctcvr: 1.0, cvr: 1.0, imp: 1.0}
+  early_stopping.enabled: true
+  early_stopping.monitor: val_ctr_auc
+  early_stopping.patience: 2
+  early_stopping.min_delta: 0.0001

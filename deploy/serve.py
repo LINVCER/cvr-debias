@@ -35,11 +35,22 @@ def load_bundle(run_dir: Path) -> dict:
     cfg, metrics = meta["config"], meta["metrics"]
     field_dims = [int(d) for d in cfg["data"]["field_dims"]]
 
-    model = build_model(cfg["model_name"], cfg["model"], field_dims)
     ckpt = Path(cfg["train"]["ckpt_dir"]) / (
         f"{cfg['model_name']}_{cfg['loss_name']}_seed{int(cfg['train']['seed'])}.pt"
     )
     state = torch.load(ckpt, map_location="cpu")
+    model_cfg = dict(cfg["model"])
+    # 旧 metrics.json 没记 n_wide / wide_mode 时从 ckpt 反推，
+    # 避免「ckpt 有 w、模型没建 wide 模块」导致的 load_state_dict 失败
+    n_wide = int(model_cfg.get("n_wide", 0))
+    if not n_wide:
+        for key in ("w", "theta"):
+            if key in state:
+                n_wide = int(state[key].numel())
+                break
+    if "theta" in state:
+        model_cfg["wide_mode"] = "softmax"
+    model = build_model(cfg["model_name"], model_cfg, field_dims, n_wide=n_wide)
     model.load_state_dict(state)
     model.eval()
 

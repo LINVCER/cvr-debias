@@ -1,0 +1,9 @@
+run_id,mode,executor_count,executor_hosts,elapsed_sec,input_gb,output_rows,app_id
+native_n1_r1,native,1,['spark-worker-1'],254.424,2.951,12000000,app-20261111090147-0007
+native_n1_r2,native,1,['spark-worker-1'],253.357,2.951,12000000,app-20261111090628-0008
+native_n2_r1,native,2,['spark-worker-1', 'spark-worker-2'],153.902,2.951,12000000,app-20261111091115-0009
+native_n2_r2,native,2,['spark-worker-1', 'spark-worker-2'],153.63,2.951,12000000,app-20261111091417-0010
+native_n3_r1,native,3,['spark-worker-1', 'spark-worker-2', 'spark-worker-3'],120.632,2.951,12000000,app-20261111091727-0011
+native_n3_r2,native,3,['spark-worker-1', 'spark-worker-2', 'spark-worker-3'],119.81,2.951,12000000,app-20261111091957-0012
+udf_n2_r1,udf,2,['spark-worker-1', 'spark-worker-2'],153.42,2.951,12000000,app-20261111092359-0013
+udf_n2_r2,udf,2,['spark-worker-1', 'spark-worker-2'],148.964,2.951,12000000,app-20261111092700-0014

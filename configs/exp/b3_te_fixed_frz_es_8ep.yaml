@@ -1,0 +1,18 @@
+# ②-frozen 复跑：只加早停与逐轮 val CTR AUC 记录，其余参数与 b3_te_fixed_frz_8ep 完全一致
+# 目的：补完 ②-frozen 的测量——原 run 跑满 8 轮取末轮，拿不到「中途是否已经优于基线」的轨迹。
+# 产物写入独立目录 artifacts/runs/b3_te_fixed_frz_es_8ep/，不覆盖原 run。
+name: b3_te_fixed_frz_es_8ep
+overrides:
+  te.enabled: true
+  train.epochs: 8
+  train.batch_size: 1024
+  train.eval_split: val
+  loss.weighting: fixed
+  loss.weights: {ctr: 1.0, ctcvr: 1.0}
+  model.wide_mode: frozen
+  early_stopping.enabled: true
+  # E49 当时靠代码默认值 val_ctr_auc；现在 monitor 必须显式声明（无默认兜底），
+  # 这里补回当时的生效值，保证复跑口径不变。
+  early_stopping.monitor: val_ctr_auc
+  early_stopping.patience: 2
+  early_stopping.min_delta: 0.0001

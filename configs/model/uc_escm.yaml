@@ -1,5 +1,7 @@
 # UC-ESCM：4 层、3 塔、4 项损失
 # 消融即改参数：去 C3 => n_propensity=0 且 n_conversion=0 且 n_shared=8
+# backbone: deep_wide（默认，2.1 残差结构） / wide_only（批次 4 的 R2 降级主干）
+backbone: deep_wide
 emb_dim: 16
 expert_dim: 32
 n_propensity: 2

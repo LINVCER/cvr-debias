@@ -1,0 +1,14 @@
+{
+  "name": "skeleton_train_12m",
+  "source": "data/aliccp/00_raw/train/sample_skeleton_train.csv",
+  "source_policy": "只读，未修改原始层",
+  "selection": "按原文件行序取前 12,000,000 行（连续前缀，非随机抽样）",
+  "rows": 12000000,
+  "bytes": 3168424434,
+  "gb": 2.951,
+  "md5": "d1fc4bc0f4fc690014f786bda2cd613d",
+  "host_path": "/opt/bench/input/skeleton_train_12m.csv",
+  "container_path": "/work/bench/input/skeleton_train_12m.csv",
+  "columns": ["row_no", "click", "conversion", "user_id", "extra_int", "feature_str"],
+  "created_at": "2026-11-11T16:45:00+08:00"
+}

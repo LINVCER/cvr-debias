@@ -1,0 +1,27 @@
+# 批次 4 wide-only 主干（R2 降级，14 号 D7 附注 / 04 号 §1.1）
+# 六个配置共用本主干，只在损失层分叉：bce / esmm / ips / dr / vrdr。
+# 三头各自建表（表尚未生成时不会影响其它实验，仅本配置启动训练时才会读取）：
+#   CTR  : python -m src.features.target_encoding --shards ... --fields 206 508 210 853 216 207 \
+#            --vocab data/aliccp/20_processed/vocab.json --out artifacts/te/aliccp_10p_f6_uid.npz
+#   CVR  : 同上，加 --label-col conversion --filter-col click --filter-min 1 \
+#            --out artifacts/te/aliccp_10p_f6_uid_cvr.npz
+#   插补 : 同 CVR 口径，--out artifacts/te/aliccp_10p_f6_uid_imp.npz
+name: b4_wide_only
+overrides:
+  te.enabled: true
+  te.tables:
+    ctr: artifacts/te/aliccp_10p_f6_uid.npz
+    cvr: artifacts/te/aliccp_10p_f6_uid_cvr.npz
+    imp: artifacts/te/aliccp_10p_f6_uid_imp.npz
+  # wide_only：CTR/CVR/插补输出严格等于各自的目标编码加性项，deep 输出恒 0
+  model.backbone: wide_only
+  # 三头共享同一 wide_mode；softmax 的 θ 零初始化恰好是 w≡1/6，epoch 0 与加性基线同起点，
+  # 且 Σw≡1 约束住批次 2/3 里 free 模式的尺度漂移。六个配置的差异因此只来自损失层。
+  # 若只做「冻结加性基线」对照，把这里改成 frozen（此时主干无可学预测参数）。
+  model.wide_mode: softmax
+  train.epochs: 8
+  train.batch_size: 1024
+  train.eval_split: val
+  loss.weighting: fixed
+  # 各损失只取自己声明的任务；多写的键被 FixedWeighting 忽略
+  loss.weights: {ctr: 1.0, ctcvr: 1.0, cvr: 1.0, imp: 1.0}

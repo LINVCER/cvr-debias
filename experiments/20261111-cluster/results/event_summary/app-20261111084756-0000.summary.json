@@ -1,0 +1,16 @@
+{
+  "event_log": "/opt/bench/events/app-20261111084756-0000",
+  "app_id": "app-20261111084756-0000",
+  "app_name": "dwd-bench-native-native_n1_r1_limit200000",
+  "app_duration_sec": 3.98,
+  "stages": [],
+  "totals": {
+    "tasks": 0,
+    "task_cpu_sec": 0,
+    "input_bytes": 0,
+    "output_bytes": 0,
+    "shuffle_read_bytes": 0,
+    "shuffle_write_bytes": 0,
+    "stage_wall_sec": 0
+  }
+}

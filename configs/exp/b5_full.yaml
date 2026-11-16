@@ -1,0 +1,20 @@
+# 全量主表：6 配置 × 5 种子（批次 5）。
+#
+# 与 b4b_frozen_es 的差别只有 name 与数据侧：数据在启动器用 --data aliccp 覆盖，
+# TE 表用 --te-table artifacts/te/aliccp_full_f6.npz 覆盖（10% 表会把 10% 的统计
+# 喂进 4,018 万行，且不报错，见 12 号 E51 之后的全量前置）。
+#
+# 早停口径与批次 4 修正后一致：候选集 epoch 1 起、argmax 选点、deep_std>0 断言。
+name: b5_full
+overrides:
+  te.enabled: true
+  model.wide_mode: frozen
+  train.epochs: 8
+  train.batch_size: 1024
+  train.eval_split: val
+  loss.weighting: fixed
+  loss.weights: {ctr: 1.0, ctcvr: 1.0, cvr: 1.0, imp: 1.0}
+  early_stopping.enabled: true
+  early_stopping.monitor: val_ctr_auc
+  early_stopping.patience: 2
+  early_stopping.min_delta: 0.0001

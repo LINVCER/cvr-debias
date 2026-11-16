@@ -1,0 +1,18 @@
+# 批次 4 的 mlp_cvr 配置：纯 CVR 基线，图 4 最左点
+# 不补 wide、不补 CTR 头：给它全空间 CTR 监督会让 PCOC 因错误原因变好，
+# 毁掉「不纠偏时 PCOC 有多糟」的实证（14 号 D14）。
+# 无 CTR 通路，早停用它自己的原生目标 val CVR logloss（点击空间）。
+# calibration 关闭：没有 CTR 头，温度/α 无意义，也避免在上游拒绝 None。
+name: b4_frozen_es
+overrides:
+  te.enabled: false
+  train.epochs: 8
+  train.batch_size: 1024
+  train.eval_split: val
+  loss.weighting: fixed
+  loss.weights: {cvr: 1.0}
+  calibration.enabled: false
+  early_stopping.enabled: true
+  early_stopping.monitor: val_cvr_logloss
+  early_stopping.patience: 2
+  early_stopping.min_delta: 0.0001

@@ -1,0 +1,8 @@
+# 批次 3-①：只注入目标编码 wide，维度、塔宽、词表均不动（2.1c 同配置）
+# 门槛改为新 val（uid 隔离）+ 新表 aliccp_10p_f6_uid.npz：加性基线 0.571012（E44）
+name: b3_te_8ep
+overrides:
+  te.enabled: true
+  train.epochs: 8
+  train.batch_size: 1024
+  train.eval_split: val

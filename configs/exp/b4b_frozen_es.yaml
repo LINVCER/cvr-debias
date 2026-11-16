@@ -1,0 +1,22 @@
+# 批次 4 重跑（只含 uc_escm 三组）：早停规则修正后 independent 重跑。
+#
+# 与 b4_frozen_es 的唯一区别是 name —— 输出落 artifacts/runs/b4b_frozen_es，
+# 不覆盖批次 4 已产出的 30 个 run。配置其余逐项相同。
+#
+# 修正内容（2026-11-13）：
+# 1. 候选集从 epoch 1 开始（ES_MIN_EPOCH=1），epoch 0 只作诊断；
+# 2. 选点用严格 argmax，min_delta 只管 patience；
+# 3. 被选中的检查点必须 deep_std > 0，否则当场失败。
+name: b4b_frozen_es
+overrides:
+  te.enabled: true
+  model.wide_mode: frozen
+  train.epochs: 8
+  train.batch_size: 1024
+  train.eval_split: val
+  loss.weighting: fixed
+  loss.weights: {ctr: 1.0, ctcvr: 1.0, cvr: 1.0, imp: 1.0}
+  early_stopping.enabled: true
+  early_stopping.monitor: val_ctr_auc
+  early_stopping.patience: 2
+  early_stopping.min_delta: 0.0001

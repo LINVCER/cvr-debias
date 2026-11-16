@@ -1,0 +1,8 @@
+# 批次 3 补充格 ①-bs：TE + 默认 uncertainty 加权，bs 1024 → 16384
+# 目的：隔离「批大小」——与 b3_te_8ep 只差 batch_size 一项
+name: b3_te_bs16k_8ep
+overrides:
+  te.enabled: true
+  train.epochs: 8
+  train.batch_size: 16384
+  train.eval_split: val
