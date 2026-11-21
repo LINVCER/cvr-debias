@@ -279,14 +279,25 @@ class SemisynthSource:
     - `as_eval()` 拒绝 train 源，训练循环只消费 `data["train"]`。
     """
 
-    __slots__ = ("split", "feature_dir", "label_path", "n_rows", "require_propensity")
+    __slots__ = ("split", "feature_dir", "label_path", "n_rows", "require_propensity",
+                 "e_noise")
 
-    def __init__(self, split: str, feature_dir, label_path, require_propensity: bool = False):
+    def __init__(self, split: str, feature_dir, label_path, require_propensity: bool = False,
+                 e_noise_path=None):
         self.split = str(split)
         self.feature_dir = Path(feature_dir)
         self.label_path = Path(label_path)
         self.require_propensity = bool(require_propensity)
         self.n_rows = self._validate()
+        # 受控 ẽ 实验：逐行固定噪声（logit 尺度），加在倾向得分用的 ctr logit 上。
+        # 数组长度必须等于 split 行数；只挂在 train 上，评估永远用干净 ctr。
+        self.e_noise = None
+        if e_noise_path:
+            self.e_noise = np.load(str(e_noise_path)).astype(np.float32).reshape(-1)
+            if len(self.e_noise) != self.n_rows:
+                raise ValueError(
+                    f"e_noise 长度 {len(self.e_noise)} 与 {self.split} 行数 {self.n_rows} 不一致"
+                )
 
     def files(self) -> list:
         fs = sorted(self.feature_dir.glob("*.parquet"))
@@ -396,6 +407,9 @@ class SemisynthSource:
                     batch["propensity"] = torch.from_numpy(
                         lab["propensity"][pos : pos + n].astype(np.float32)
                     )
+                if self.e_noise is not None:
+                    base = start + pos
+                    batch["e_noise"] = torch.from_numpy(self.e_noise[base : base + n])
                 pos += n
                 yield batch
             if pos != n_file:
@@ -444,6 +458,10 @@ def semisynth_paths(data_cfg: dict) -> dict:
     beta_root = Path(labels) / str(beta)
 
     splits = list(data_cfg.get("splits") or _SEMISYNTH_REQUIRED)
+    allowed = _SEMISYNTH_REQUIRED + ("test",)
+    unknown = [s for s in splits if s not in allowed]
+    if unknown:
+        raise ValueError(f"data.splits 含未知 split {unknown}，可用：{allowed}")
     missing = [s for s in _SEMISYNTH_REQUIRED if s not in splits]
     if missing:
         raise ValueError(
@@ -455,15 +473,18 @@ def semisynth_paths(data_cfg: dict) -> dict:
             f"data.propensity_source 只能是 estimated / logged，收到 {data_cfg.get('propensity_source')}"
         )
     require_propensity = source == "logged"
+    e_noise = data_cfg.get("e_noise")
     out = {
         s: SemisynthSource(
             s, Path(l2) / s, beta_root / f"{s}.parquet",
             require_propensity=require_propensity,
+            e_noise_path=e_noise if s == "train" else None,
         )
         for s in splits
     }
-    if out["train"].feature_dir.resolve() == out["val"].feature_dir.resolve():
-        raise ValueError("train 与 val 指向同一个特征目录，评估会读到训练样本")
+    for a, b in (("train", "val"), ("train", "test")):
+        if b in out and out[a].feature_dir.resolve() == out[b].feature_dir.resolve():
+            raise ValueError(f"{a} 与 {b} 指向同一个特征目录，评估会读到训练样本")
     return out
 
 

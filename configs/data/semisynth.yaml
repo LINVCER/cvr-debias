@@ -1,10 +1,11 @@
 # 与 `python -m src.data.build_semisynth` 的 CLI 参数一一对应（2026-11-11 合流）。
 # 键名 = CLI 长参数名（去掉 --）；代码先读本文件作默认值，CLI 显式传入时覆盖。
 # teacher / ctr_model 均为「run 目录」或「自描述 ckpt」，首跑必填；--reuse-scores 时可省。
-parquet: data/aliccp/20_processed
+parquet: data/aliccp/30_sample
 teacher: null
 ctr_model: null
-splits: [train, val]
+# 三分：val 只做早停与温度 T / 截断 τ 的拟合；偏差、MSE、AUC 等上报数字一律走 test
+splits: [train, val, test]
 betas: [0, 0.5, 1, 2, 4]
 work: work/semisynth
 out: outputs/semisynth
@@ -16,7 +17,7 @@ device: cpu
 # ---- load_data(data_name=semisynth) 读取的半合成标签 + L2 特征 ----
 # l2 必须与 build 时的 --parquet 是同一份：row_id 按造数时的分片顺序编号
 l2: data/aliccp/30_sample
-labels: outputs/semisynth/seed0
+labels: outputs/semisynth/seed0_10p
 # β 目录由配置传入，代码不写死；取值形如 beta_0 / beta_0p5 / beta_1 / beta_2 / beta_4
 beta_dir: beta_0
 vocab: data/aliccp/20_processed/vocab.json
@@ -25,3 +26,7 @@ vocab: data/aliccp/20_processed/vocab.json
 # estimated = 纠偏权重用估计倾向（CTR 头 / 教师 pCTR），即 B7-b
 # logged    = 纠偏权重用 beta_<β>/<split>.parquet 里生成器落盘的真实 π_β，即 B7-a
 propensity_source: estimated
+
+# 受控 ẽ 实验：逐行固定噪声（logit 尺度，长度 = train 行数）加到「算倾向用的 ctr logit」上，
+# CTR 塔自身的 BCE 不受影响。null 表示关闭；产物由 scripts/build_e_noise.py 生成。
+e_noise: null

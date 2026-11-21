@@ -15,6 +15,7 @@
 import argparse
 import copy
 import json
+import math
 import random
 import time
 from pathlib import Path
@@ -55,6 +56,149 @@ ES_MONITORS = {"val_ctr_auc": "max", "val_cvr_logloss": "min"}
 # 候选集从第 1 轮开始：epoch 0 是零初始化、CVR 头常数输出（σ(0)=0.5）的接线对齐诊断点，
 # 对一篇讲 CVR 的论文，选中它永远是错的。批次 4 有 7 个 run 因此被污染（PCOC≈103）。
 ES_MIN_EPOCH = 1
+
+# 插桩（只记录，不参与任何损失/梯度计算）：点击样本的权重分布与 ESS。
+# 主口径是 MRDR 实际进入 imp 损失的权重 w=(1−ẽ)/ẽ²，同时保留 1/ẽ 作对照。
+# ESS=(Σw)²/Σw² ∈ [1, n]；ESS 对截断 c 单调不增（c 越小权重越均匀），
+# 因此可操作阈值取「仍满足 ESS ≥ 10% 点击数的最大 c」（等价于最小截断强度）。
+PROP_W_CAPS = (1e2, 3e2, 1e3, 3e3, 1e4, 3e4, 1e5, 1e6, 1e7)
+
+
+def ess_of(weights: torch.Tensor) -> float:
+    """Kish 有效样本量 (Σw)²/Σw²；权重全相等时等于样本数。"""
+    weights = weights.detach().double().reshape(-1)
+    if weights.numel() == 0:
+        return 0.0
+    return float(weights.sum().pow(2) / weights.pow(2).sum().clamp_min(1e-30))
+
+
+def e_floor_of(cap: float, kind: str) -> float:
+    """把权重截断 c 换算成等价 ẽ 下界：1/ẽ 口径为 1/c；MRDR 解 (1−e)/e² = c。"""
+    if cap <= 0:
+        return 0.0
+    if kind == "mrdr":
+        return (math.sqrt(1.0 + 4.0 * cap) - 1.0) / (2.0 * cap)
+    return 1.0 / cap
+
+
+def rdr_weight(e: torch.Tensor) -> torch.Tensor:
+    """MRDR 实际进入 imp 损失的点击权重 (1−ẽ)/ẽ²。"""
+    e = e.detach().double().reshape(-1)
+    return (1.0 - e) / e.pow(2)
+
+
+def prop_weight_stats(weights: torch.Tensor, kind: str = "inv_e",
+                      applied_cap: float | None = None) -> dict:
+    """点击样本权重的分位、ESS(c) 全曲线，以及截断代价。
+
+    c 候选集 = 固定网格 + p50/p90/p99/max 反解档；每档记 ESS、ESS/n、
+    被截断样本占比 trunc_frac、损失的权重质量占比 mass_loss，并把 c
+    换算成等价 ẽ 下界（论文里 c 与 ẽ 两种口径都能写）。
+    applied_cap 给定时额外记 `applied`：训练里真正生效的截断口径读数。
+    """
+    weights = weights.detach().double().reshape(-1)
+    n = int(weights.numel())
+    if n == 0:
+        return {"n_click": 0}
+    with torch.no_grad():
+        qs = torch.quantile(
+            weights,
+            torch.tensor([0.5, 0.9, 0.99, 1.0], device=weights.device, dtype=weights.dtype))
+        caps = {f"{c:g}": float(c) for c in PROP_W_CAPS}
+        caps.update({"p50": float(qs[0]), "p90": float(qs[1]),
+                     "p99": float(qs[2]), "max": float(qs[3])})
+        total = weights.sum()
+        ess = ess_of(weights)
+        grid = {}
+        for name, cap in caps.items():
+            capped = weights.clamp_max(cap)
+            ess_c = ess_of(capped)
+            grid[name] = {
+                "c": cap,
+                "e_floor": e_floor_of(cap, kind),
+                "ess": ess_c,
+                "ess_ratio": ess_c / n,
+                "trunc_frac": float((weights > cap).double().mean()),
+                "mass_loss": float((total - capped.sum()) / total.clamp_min(1e-30)),
+            }
+        feasible = sorted(g["c"] for g in grid.values() if g["ess_ratio"] >= 0.1)
+    out = {
+        "n_click": n,
+        "p50": float(qs[0]),
+        "p90": float(qs[1]),
+        "p99": float(qs[2]),
+        "max": float(qs[3]),
+        "ess": ess,
+        "ess_ratio": ess / n,
+        "caps": grid,
+        "cap_min_ess10": feasible[0] if feasible else None,
+        "cap_max_ess10": feasible[-1] if feasible else None,
+    }
+    if applied_cap is not None and applied_cap > 0:
+        capped = weights.clamp_max(float(applied_cap))
+        ess_c = ess_of(capped)
+        out["applied"] = {
+            "c": float(applied_cap),
+            "e_floor": e_floor_of(float(applied_cap), kind),
+            "ess": ess_c,
+            "ess_ratio": ess_c / n,
+            "trunc_frac": float((weights > applied_cap).double().mean()),
+            "mass_loss": float((total - capped.sum()) / total.clamp_min(1e-30)),
+        }
+    return out
+
+
+def solve_cap_for_ess(weights: torch.Tensor, target_ratio: float = 0.1,
+                      iters: int = 40) -> dict:
+    """在经验分布上反解截断阈值：求满足 ESS(min(w,c))/n ≥ target 的最大 c。
+
+    ESS(c) 对 c 单调不增，所以在 [min w, max w] 上二分即可收敛；c 跨数量级，
+    用几何中点。capping 同时改变 Σw 与 Σw²，因此每步都用重算后的权重算 ESS，
+    这就是不动点迭代——收敛判据是区间比 hi/lo 足够小（几何意义下几步见底）。
+    """
+    w = weights.detach().double().reshape(-1)
+    n = int(w.numel())
+    if n == 0:
+        return {"target": target_ratio, "c": None}
+    hi = float(w.max())
+    lo = float(w.min())
+    ratio_hi = ess_of(w.clamp_max(hi)) / n
+    if ratio_hi >= target_ratio:
+        return {"target": target_ratio, "c": hi, "ess_ratio": ratio_hi,
+                "iters": 0, "note": "不截断即满足"}
+    used = 0
+    for i in range(iters):
+        mid = math.sqrt(max(lo, 1e-12) * hi)
+        if ess_of(w.clamp_max(mid)) / n >= target_ratio:
+            lo = mid
+        else:
+            hi = mid
+        used = i + 1
+        if hi / max(lo, 1e-12) <= 1.002:
+            break
+    capped = w.clamp_max(lo)
+    return {
+        "target": target_ratio,
+        "c": lo,
+        "e_floor": e_floor_of(lo, "mrdr"),
+        "ess_ratio": ess_of(capped) / n,
+        "bracket_ratio": hi / max(lo, 1e-12),
+        "iters": used,
+        "trunc_frac": float((w > lo).double().mean()),
+        "mass_loss": float((w.sum() - capped.sum()) / w.sum().clamp_min(1e-30)),
+    }
+
+
+def e_quantiles(values: torch.Tensor) -> dict:
+    """点击样本 ẽ 的 p1/p50/p99/max，用于把权重截断 c 换算成 ẽ 下界。"""
+    e = values.detach().double().reshape(-1)
+    if e.numel() == 0:
+        return {"n_click": 0}
+    with torch.no_grad():
+        qs = torch.quantile(
+            e, torch.tensor([0.01, 0.5, 0.99], device=e.device, dtype=e.dtype))
+    return {"n_click": int(e.numel()), "p1": float(qs[0]), "p50": float(qs[1]),
+            "p99": float(qs[2]), "max": float(e.max())}
 
 
 # ----------------------------------------------------------------------------- 配置
@@ -212,10 +356,14 @@ PROPENSITY_SOURCES = ("estimated", "logged")
 
 
 def compute_loss(out, batch, loss_cfg, calib, weighting, normalizer=None,
-                 propensity_source: str = "estimated"):
+                 propensity_source: str = "estimated", collect_stats: bool = False):
     click, conv = batch["click"], batch["conv"]
     name = loss_cfg["name"]
     losses = {}
+    # MRDR 权重上界：由诊断分布按 ESS ≥ 点击数 10% 反解，配置项为空则沿用不截断口径
+    w_cap = loss_cfg.get("mrdr_cap")
+    w_cap = None if w_cap in (None, "", 0) else float(w_cap)
+    imp_stats = None
 
     e = None
     if out.get("ctr_logit") is not None:
@@ -228,8 +376,19 @@ def compute_loss(out, batch, loss_cfg, calib, weighting, normalizer=None,
                     "半合成标签必须由 build_semisynth 写出真实 π_β"
                 )
             e = batch["propensity"].to(out["ctr_logit"].device).float().clamp_min(1e-6)
+            # 受控实验：让真值臂与估计臂同口径（温度 + τ 截断），null 时保持原始 π_β
+            _tp, _tt = loss_cfg.get("propensity_T"), loss_cfg.get("propensity_tau")
+            if _tp and _tt:
+                _p = e.clamp(1e-6, 1.0 - 1e-6)
+                e = torch.clamp(
+                    torch.sigmoid(torch.log(_p / (1.0 - _p)) / float(_tp)), min=float(_tt))
         else:
-            e = propensity_score(out["ctr_logit"], calib["temperature"], calib["tau"])
+            ctr_for_e = out["ctr_logit"]
+            # 受控 ẽ 实验：只在训练批上把固定噪声加到倾向用的 logit 上；
+            # ctr 塔自身的 BCE 仍用干净 logit（见下方 losses["ctr"]）。
+            if "e_noise" in batch:
+                ctr_for_e = ctr_for_e + batch["e_noise"].to(ctr_for_e.device)
+            e = propensity_score(ctr_for_e, calib["temperature"], calib["tau"])
 
     if name == "bce":
         losses["cvr"] = naive_cvr_loss(out["cvr_logit"], click, conv)
@@ -255,7 +414,7 @@ def compute_loss(out, batch, loss_cfg, calib, weighting, normalizer=None,
         elif name == "vrdr":
             if out.get("imp") is None:
                 raise ValueError("vrdr 需要插补塔输出（imp），当前模型不提供；用 uc_escm")
-            losses["cvr"], losses["imp"] = vr_dr_loss(
+            vr_out = vr_dr_loss(
                 out["cvr_logit"],
                 out["imp"],
                 click,
@@ -265,7 +424,14 @@ def compute_loss(out, batch, loss_cfg, calib, weighting, normalizer=None,
                 detach_imp=bool(loss_cfg.get("detach_imp", True)),
                 self_normalized=bool(loss_cfg.get("self_normalized", False)),
                 normalizer=normalizer,
+                w_cap=w_cap,
+                self_normalized_imp=bool(loss_cfg.get("self_normalized_imp", False)),
+                return_stats=collect_stats,
             )
+            if collect_stats:
+                losses["cvr"], losses["imp"], imp_stats = vr_out
+            else:
+                losses["cvr"], losses["imp"] = vr_out
         else:
             raise ValueError(f"未知损失 {name}")
 
@@ -275,7 +441,25 @@ def compute_loss(out, batch, loss_cfg, calib, weighting, normalizer=None,
         reg = orthogonal_penalty(out["extras"]["u_p"], out["extras"]["u_c"])
         total = total + orth_lambda * reg
         detail["orth"] = reg.detach()
-    return total, detail
+    if not collect_stats:
+        return total, detail
+    # 只读统计：四项损失标量 + 点击样本上的逆倾向权重，供逐轮落盘与阈值求解。
+    # `detail` 目前只有 weighting 的 w_* 键，损失本身的量级必须在这里单独带出去。
+    stats = {
+        "losses": {k: float(v.detach()) for k, v in losses.items()},
+        "propensity_source": propensity_source,
+        "e_clicked": None,
+        "w_clicked": None,
+        "imp": imp_stats,
+    }
+    if e is not None:
+        mask = click.reshape(-1) > 0
+        if bool(mask.any()):
+            e_clicked = e.reshape(-1)[mask].detach()
+            # 原始 ẽ 与两种权重都带出去：MRDR 实际权重 (1−ẽ)/ẽ² 是主口径
+            stats["e_clicked"] = e_clicked
+            stats["w_clicked"] = 1.0 / e_clicked
+    return total, detail, stats
 
 
 # ----------------------------------------------------------------------------- 推理与评估
@@ -335,6 +519,9 @@ def predict(model, split, batch_size: int, device, max_rows: int = 0, num_worker
         labels["click"].append(batch["click"].cpu())
         labels["conv"].append(batch["conv"].cpu())
         labels["user_ids"].append(batch["user_ids"].cpu())
+        # 半合成 logged 臂才有 propensity：B8 的 AUC_e 与权重诊断都从这份数组重算
+        if batch.get("propensity") is not None:
+            labels.setdefault("propensity", []).append(batch["propensity"].cpu())
         seen += batch["click"].numel()
         if max_rows and seen >= max_rows:
             break
@@ -342,8 +529,8 @@ def predict(model, split, batch_size: int, device, max_rows: int = 0, num_worker
     for k, v in chunks.items():
         res[k] = torch.cat(v) if v else None
     if max_rows and len(res["click"]) > max_rows:
-        for k in ("click", "conv", "user_ids", "ctr", "cvr", "imp", "deep", "wide"):
-            if res[k] is not None:
+        for k in ("click", "conv", "user_ids", "ctr", "cvr", "imp", "deep", "wide", "propensity"):
+            if res.get(k) is not None:
                 res[k] = res[k][:max_rows]
     if isinstance(split, dict) and "p_star" in split:
         res["p_star"] = split["p_star"][: len(res["click"])]
@@ -428,6 +615,87 @@ def _check_numeric_health(pred: dict, calib: dict = None) -> dict:
     return out
 
 
+def _corr_ctr_cvr(pred: dict) -> dict:
+    """锚定量 corr(pCTR, pCVR)：把 C5 各 β 的偏差强度接回真实主表。
+
+    logit 上的 Pearson 与 Spearman 各记一份：Pearson 对幅度敏感、Spearman 只看排序，
+    两者一起看才能区分「两个塔学的是同一批信号」与「只是单调同向」。
+    """
+    if pred.get("ctr") is None or pred.get("cvr") is None:
+        return {}
+    c = pred["ctr"].detach().cpu().double().numpy()
+    v = pred["cvr"].detach().cpu().double().numpy()
+    if c.size < 2 or float(np.std(c)) == 0 or float(np.std(v)) == 0:
+        return {}
+    from scipy.stats import spearmanr
+
+    return {
+        "logit_pearson": float(np.corrcoef(c, v)[0, 1]),
+        "logit_spearman": float(spearmanr(c, v).statistic),
+        "prob_pearson": float(np.corrcoef(1.0 / (1.0 + np.exp(-c)), 1.0 / (1.0 + np.exp(-v)))[0, 1]),
+        "n": int(c.size),
+    }
+
+
+def _resolve_eval_split(train_cfg: dict, data: dict, cfg: dict) -> str:
+    """上报 split 的唯一定义处：val 只做早停与 T/τ，C5 的上报数字一律走 test。"""
+    split = str(train_cfg.get("eval_split", "test")).lower()
+    if split not in ("val", "test"):
+        raise ValueError(f"train.eval_split 只能是 val / test，收到 {split}")
+    if split not in data:
+        raise ValueError(
+            f"评估集 {split} 不在数据里（可用：{sorted(data)}）；"
+            "C5 若要上报 test，需先用 --splits train val test 重造数据"
+        )
+    if str(cfg.get("data_name")) == "semisynth" and split == "val":
+        raise ValueError(
+            "semisynth 的 train.eval_split 必须是 test：val 已被早停与 T/τ 复用，"
+            "在同一 val 上报偏差属于口径泄露"
+        )
+    return split
+
+
+def _attach_p_star(pred: dict, cfg: dict, split: str) -> None:
+    """半合成：把 d_full 的伪真值按行序挂到预测上，偏差直接对 p* 算。"""
+    if str(cfg.get("data_name")) != "semisynth":
+        return
+    import pyarrow.parquet as pq
+
+    p_star_path = Path(cfg["data"]["labels"]) / "d_full" / f"{split}.parquet"
+    p_star = pq.read_table(p_star_path, columns=["p_star"]).column("p_star").to_numpy(
+        zero_copy_only=False
+    )
+    n_pred = len(pred["click"])
+    if len(p_star) < n_pred:
+        raise ValueError(
+            f"d_full/{split}.parquet 只有 {len(p_star)} 行，预测有 {n_pred} 行；"
+            "标签与特征行序没对齐"
+        )
+    # 冒烟用 eval_max_rows 截断时预测只是前缀，按同一前缀截 p* 即可对齐
+    p_star = p_star[:n_pred]
+    pred["p_star"] = torch.from_numpy(p_star.astype(np.float32))
+
+
+def _dump_pred(run_dir, split: str, pred: dict) -> str:
+    """落盘样本级预测，供后续 bootstrap 直接重采样，不重跑模型。
+
+    只存 float32 的 logits 与 int8 标签；p* 与 propensity 从造数产物按行序读，不重复存。
+    """
+    path = Path(run_dir) / "pred" / f"{split}.npz"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    arrays = {}
+    for key in ("ctr", "cvr", "imp"):
+        if pred.get(key) is not None:
+            arrays[key] = pred[key].detach().cpu().numpy().astype(np.float32)
+    for key in ("click", "conv"):
+        if pred.get(key) is not None:
+            arrays[key] = pred[key].detach().cpu().numpy().astype(np.int8)
+    if pred.get("propensity") is not None:
+        arrays["propensity"] = pred["propensity"].detach().cpu().numpy().astype(np.float32)
+    np.savez(path, **arrays)
+    return str(path)
+
+
 def evaluate(pred: dict, calib: dict, n_bins: int = 10) -> dict:
     click = pred["click"]
     conv = pred["conv"]
@@ -453,6 +721,10 @@ def evaluate(pred: dict, calib: dict, n_bins: int = 10) -> dict:
         # 半合成口径：全空间 pCVR 与伪真值的偏差。真实数据上拿不到这个数
         out["bias_vs_pstar"] = bias_and_mse(p_cvr, pred["p_star"].numpy())
     out["calibration"] = dict(calib)
+    # 锚定量：corr(pCTR, pCVR)。真实数据与半合成各 β 都能算，用来把 C5 的偏差强度锚回主表
+    corr = _corr_ctr_cvr(pred)
+    if corr:
+        out["corr_ctr_cvr"] = corr
     # 1/e 分布：图 5 的数据源，随 metrics.json 落盘
     inv_e = _inv_e_stats(pred, calib)
     if inv_e:
@@ -709,7 +981,7 @@ def _log_wide_wiring(model, batch: dict, encoders: dict, device) -> dict:
     return info
 
 
-def run(cfg: dict) -> dict:
+def run(cfg: dict, predict_only: bool = False) -> dict:
     # P8 的通用解：启动第一秒校验「配置键 → 代码读取点」，孤儿键当场失败并回显生效值
     audit_config(cfg)
     train_cfg = cfg["train"]
@@ -768,6 +1040,9 @@ def run(cfg: dict) -> dict:
                   f"表={resolve_te_tables(te_cfg)[head]}", flush=True)
 
     loss_cfg = cfg["loss"]
+    # MRDR 权重截断阈值（ESS 反解结果）；None 表示不截断
+    mrdr_cap = loss_cfg.get("mrdr_cap")
+    mrdr_cap = None if mrdr_cap in (None, "", 0) else float(mrdr_cap)
     # SNIPS 的归一化因子必须在整个训练过程中共享，逐 batch 重估会让 Z 抖到跨数量级
     normalizer = SelfNormalizer() if loss_cfg.get("self_normalized") else None
     weighting = build_weighting(
@@ -808,6 +1083,28 @@ def run(cfg: dict) -> dict:
     )
     run_dir.mkdir(parents=True, exist_ok=True)
 
+    if predict_only:
+        # 纯前向补 dump：主表已跑的种子不重训，只回放 ckpt 取样本级预测与锚定量
+        split = _resolve_eval_split(train_cfg, data, cfg)
+        ckpt_path = Path(train_cfg["ckpt_dir"]) / f"{cfg['model_name']}_{cfg['loss_name']}_seed{seed}.pt"
+        if not ckpt_path.exists():
+            raise FileNotFoundError(f"predict-only 找不到 ckpt：{ckpt_path}")
+        model.load_state_dict(torch.load(ckpt_path, map_location=device))
+        pred = predict(model, data[split], batch_size, device, max_rows=eval_max_rows,
+                       num_workers=num_workers, drop_cols=drop_cols, te_encoders=te_encoders)
+        _attach_p_star(pred, cfg, split)
+        pred_path = _dump_pred(run_dir, split, pred)
+        diag = {"eval_split": split, "pred_path": pred_path, "n": int(len(pred["click"]))}
+        corr = _corr_ctr_cvr(pred)
+        if corr:
+            diag["corr_ctr_cvr"] = corr
+        (Path(run_dir) / "pred").mkdir(parents=True, exist_ok=True)
+        (Path(run_dir) / "pred" / f"{split}_diag.json").write_text(
+            json.dumps(diag, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        print(f"[predict-only] {ckpt_path.name} → {pred_path} | corr_ctr_cvr={corr}", flush=True)
+        return diag
+
     def _write_state(payload: dict) -> None:
         text = json.dumps(payload, ensure_ascii=False, default=float)
         (run_dir / "state.json").write_text(text, encoding="utf-8")
@@ -841,6 +1138,10 @@ def run(cfg: dict) -> dict:
                 "alpha": chosen["alpha"],
                 "alpha_candidates": chosen.get("candidates", []),
             }
+        # C1 修复：拟合出的 τ 必须回写给训练用的 calib。历史上这里没赋值，第 1 轮仍按
+        # τ=0 训练，MRDR 权重因此从 (1−τ)/τ² 的上界里漏出去（实测 ẽ_min=4.9e-5、
+        # w_max=4.17e8、ESS≈2），C1 宣称的「按分位数自适应截断」在该轮等于没生效。
+        calib = init_calib
         # epoch 0 只作接线对齐诊断，不进候选集（ES_MIN_EPOCH=1，见文件头注释）
         best_value, best_epoch, patience_value = None, None, None
         best_ctr_auc, best_cvr_logloss = None, None
@@ -875,9 +1176,11 @@ def run(cfg: dict) -> dict:
               f" | val CVR logloss {init_cvr_logloss}，仅作接线诊断，不进候选集",
               flush=True)
 
+    train_diag = []
     for epoch in range(int(train_cfg["epochs"])):
         model.train()
         agg, steps, seen = {}, 0, 0
+        loss_agg, e_chunks, imp_chunks = {}, [], []
         gnorm_max, gnorm_sum = 0.0, 0.0
         started = time.time()
         for batch in iter_split(data["train"], batch_size, shuffle=True, generator=generator,
@@ -887,8 +1190,10 @@ def run(cfg: dict) -> dict:
             batch = {k: v.to(device, non_blocking=True) for k, v in batch.items()}
             _zero_columns(batch, drop_cols)
             out = _forward_with_wide(model, batch["ids"], wides) if wides else model(batch["ids"])
-            total, detail = compute_loss(out, batch, loss_cfg, calib, weighting, normalizer,
-                                         propensity_source=propensity_source)
+            total, detail, stats = compute_loss(
+                out, batch, loss_cfg, calib, weighting, normalizer,
+                propensity_source=propensity_source, collect_stats=True,
+            )
             opt.zero_grad()
             total.backward()
             # 兜底：imp/1e 加权项曾有数值漂移，裁剪防止单步爆炸
@@ -899,13 +1204,66 @@ def run(cfg: dict) -> dict:
             opt.step()
             for k, v in detail.items():
                 agg[k] = agg.get(k, 0.0) + float(v)
+            for k, v in stats["losses"].items():
+                loss_agg[k] = loss_agg.get(k, 0.0) + v
+            if stats.get("e_clicked") is not None:
+                e_chunks.append(stats["e_clicked"])
+            if stats.get("imp"):
+                imp_chunks.append(stats["imp"])
             steps += 1
             seen += batch["click"].numel()
             if max_steps and steps >= max_steps:
                 break
         elapsed = max(time.time() - started, 1e-9)
+        # 逐轮损失标量（batch 均值再按步平均；分母同形，仅作量级对照）与点击样本权重统计
+        train_loss = {k: v / max(steps, 1) for k, v in loss_agg.items()}
+        loss_total = sum(train_loss.values())
+        imp_share = (train_loss["imp"] / loss_total
+                     if "imp" in train_loss and loss_total > 0 else None)
+        # 两种权重口径同时落盘：1/ẽ 作对照，MRDR 实际权重 (1−ẽ)/ẽ² 为阈值求解主口径
+        prop_stats = mrdr_stats = e_stat = None
+        if e_chunks:
+            e_all = torch.cat(e_chunks)
+            prop_stats = prop_weight_stats(1.0 / e_all, kind="inv_e", applied_cap=mrdr_cap)
+            mrdr_stats = prop_weight_stats(rdr_weight(e_all), kind="mrdr", applied_cap=mrdr_cap)
+            # 阈值是按经验分布反解的，不是拍的：每轮都重解一次，看 cap 随训练漂移多少
+            mrdr_stats["solved"] = solve_cap_for_ess(rdr_weight(e_all))
+            e_stat = e_quantiles(e_all)
+        # 自归一化后 imp 项的尺度（gamma 的定标依据）：batch 均值再按步平均
+        imp_norm = (sum(c["imp_norm"] for c in imp_chunks) / len(imp_chunks)
+                    if imp_chunks else None)
+        imp_raw = (sum(c["imp_raw"] for c in imp_chunks) / len(imp_chunks)
+                   if imp_chunks else None)
+        # cap 触发计数：必须是可验证事实（全 0 才能写「兜底未触发」），落进 state 与 metrics
+        mrdr_cap_hits = sum(c["w_cap_hits"] for c in imp_chunks) if imp_chunks else 0
+        mrdr_cap_frac = (mrdr_cap_hits / (e_stat["n_click"] if e_stat else 1)
+                         if imp_chunks else None)
+        train_diag.append({
+            "epoch": epoch + 1,
+            "steps": steps,
+            "train_loss": train_loss,
+            "loss_total": loss_total,
+            "imp_share": imp_share,
+            "imp_norm": imp_norm,
+            "imp_raw": imp_raw,
+            "mrdr_cap": mrdr_cap,
+            "mrdr_cap_hits": mrdr_cap_hits,
+            "mrdr_cap_frac": mrdr_cap_frac,
+            "grad_norm": {"max": gnorm_max, "mean": gnorm_sum / max(steps, 1)},
+            "prop_weight": prop_stats,
+            "mrdr_weight": mrdr_stats,
+            "e_clicked": e_stat,
+            "propensity_source": propensity_source,
+        })
         msg = " | ".join(f"{k} {v / max(steps, 1):.4f}" for k, v in agg.items())
         msg += f" | grad_norm max {gnorm_max:.3f} mean {gnorm_sum / max(steps, 1):.3f}"
+        msg += " | loss " + " ".join(f"{k} {v:.4f}" for k, v in train_loss.items())
+        msg += " | imp_share " + ("n/a" if imp_share is None else f"{imp_share:.4f}")
+        if mrdr_stats and "p50" in mrdr_stats:
+            msg += (f" | w_mrdr p50 {mrdr_stats['p50']:.3g} p99 {mrdr_stats['p99']:.3g}"
+                    f" max {mrdr_stats['max']:.3g}")
+        if imp_norm is not None:
+            msg += f" | imp_norm {imp_norm:.4g} (raw {imp_raw:.4g}) cap_hits {mrdr_cap_hits}"
 
         # 校准参数每轮在验证集上后验拟合，不进训练图
         cal_sec = 0.0
@@ -950,6 +1308,17 @@ def run(cfg: dict) -> dict:
                 "calib_sec": cal_sec,
                 "device": str(device),
                 "grad_norm": {"max": gnorm_max, "mean": gnorm_sum / max(steps, 1)},
+                # 插桩：四项损失标量、imp 占比、点击样本逆倾向权重与 ESS（未截断口径）
+                "train_loss": train_loss,
+                "imp_share": imp_share,
+                "imp_norm": imp_norm,
+                "imp_raw": imp_raw,
+                "mrdr_cap": mrdr_cap,
+                "mrdr_cap_hits": mrdr_cap_hits,
+                "mrdr_cap_frac": mrdr_cap_frac,
+                "prop_weight": prop_stats,
+                "mrdr_weight": mrdr_stats,
+                "e_clicked": e_stat,
                 "calib": calib,
                 "health": health,
                 # 早停判据与逐轮轨迹；CVR 只记录，不参与选择（正样本太少）
@@ -1009,22 +1378,19 @@ def run(cfg: dict) -> dict:
         print(f"[early-stop] 训练结束，恢复 epoch {best_epoch} 权重"
               f"（{es_monitor} {best_value:.6f}）", flush=True)
 
-    # 评估集可选：批次 3 的门槛在 val（uid 隔离）上判，正式矩阵仍在 test 上跑
-    eval_split = str(train_cfg.get("eval_split", "test")).lower()
-    if eval_split not in ("val", "test"):
-        raise ValueError(f"train.eval_split 只能是 val / test，收到 {eval_split}")
-    if eval_split not in data:
-        raise ValueError(
-            f"评估集 {eval_split} 不在数据里（可用：{sorted(data)}）；"
-            "半合成只有 train / val，请设 train.eval_split=val"
-        )
+    eval_split = _resolve_eval_split(train_cfg, data, cfg)
     t_eval = time.time()
     eval_pred = predict(model, data[eval_split], batch_size, device, max_rows=eval_max_rows, num_workers=num_workers, drop_cols=drop_cols, te_encoders=te_encoders)
+    _attach_p_star(eval_pred, cfg, eval_split)
     t_metrics = time.time()
     metrics = evaluate(eval_pred, calib)
-    print(f"[eval] {eval_split} 推理 {t_metrics - t_eval:.1f}s，指标计算 {time.time() - t_metrics:.1f}s", flush=True)
+    pred_path = _dump_pred(run_dir, eval_split, eval_pred)
+    print(f"[eval] {eval_split} 推理 {t_metrics - t_eval:.1f}s，指标计算 {time.time() - t_metrics:.1f}s，"
+          f"预测落盘 {pred_path}", flush=True)
 
-    payload = {"metrics": metrics, "config": cfg}
+    # 逐轮训练诊断随 metrics 落盘：损失量级、imp 占比、点击样本 1/ẽ 分布与 ESS(c)
+    payload = {"metrics": metrics, "config": cfg, "train_diag": train_diag,
+               "eval_split": eval_split, "pred_path": pred_path}
     if es_enabled:
         # 审计用：最终 ckpt / 指标来自哪一轮，别让论文读者以为永远是末轮
         payload["early_stop"] = {
@@ -1057,9 +1423,11 @@ def run(cfg: dict) -> dict:
 def main():
     parser = argparse.ArgumentParser(description="CVR 纠偏实验入口")
     parser.add_argument("--config", default=str(ROOT / "configs" / "config.yaml"))
+    parser.add_argument("--predict-only", action="store_true",
+                        help="只回放 ckpt 落盘样本级预测与 corr(pCTR,pCVR)，不训练")
     parser.add_argument("overrides", nargs="*", help="形如 data=aliccp train.seed=0 的覆盖项")
     args = parser.parse_args()
-    run(load_config(args.config, args.overrides))
+    run(load_config(args.config, args.overrides), predict_only=args.predict_only)
 
 
 if __name__ == "__main__":

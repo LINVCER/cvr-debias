@@ -1,0 +1,21 @@
+# C5 半合成主实验（批次 5 in C5）：4 方法 × 3 种子 × β ∈ {0, 2}。
+#
+# 与 b5_full 的差别只在数据侧与上报口径：
+# - data=semisynth（启动器覆盖），data.labels=outputs/semisynth/seed0_10p、data.beta_dir=beta_<β>；
+# - te 关闭：TE 表是在 Ali-CCP 全量上建的，含这些行自身的标签，接进半合成等于把
+#   目标统计泄漏进特征；教师（c5_teacher）同样关闭 TE，口径一致；
+# - 上报 split = test：val 只承担早停与温度 T / 截断 τ 的拟合（train.py 对 semisynth
+#   强制 eval_split=test，配成 val 会直接抛错）；
+# - 早停口径与主表一致：候选集 epoch 1 起、monitor=val_ctr_auc、patience 2、min_delta 1e-4。
+name: c5_b5
+overrides:
+  te.enabled: false
+  train.epochs: 8
+  train.batch_size: 1024
+  train.eval_split: test
+  loss.weighting: fixed
+  loss.weights: {ctr: 1.0, ctcvr: 1.0, cvr: 1.0, imp: 1.0}
+  early_stopping.enabled: true
+  early_stopping.monitor: val_ctr_auc
+  early_stopping.patience: 2
+  early_stopping.min_delta: 0.0001

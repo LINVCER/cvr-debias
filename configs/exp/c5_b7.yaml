@@ -1,0 +1,18 @@
+# B7 倾向来源两臂（C5）——真实 π 臂（pi_true）。
+#
+# 两臂定义：
+# - pi_est（estimated，复用 c5_b5 的 β=2 三个种子）：e 由模型自己的 CTR 塔估计；
+# - pi_true（logged，本配置）：e 直接取生成器落盘的真实 π_β（data.propensity_source=logged）。
+# 差别只在纠偏权重用的 e，其余口径与 c5_b5 完全一致，保证只变这一个因素。
+name: c5_b7
+overrides:
+  te.enabled: false
+  train.epochs: 8
+  train.batch_size: 1024
+  train.eval_split: test
+  loss.weighting: fixed
+  loss.weights: {ctr: 1.0, ctcvr: 1.0, cvr: 1.0, imp: 1.0}
+  early_stopping.enabled: true
+  early_stopping.monitor: val_ctr_auc
+  early_stopping.patience: 2
+  early_stopping.min_delta: 0.0001

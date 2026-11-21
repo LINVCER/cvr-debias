@@ -79,6 +79,8 @@ DEFAULT_PROPENSITY_SOURCE = "estimated"
 # 采样流编号：真值 z 与观测 o 必须分流（见 _rng 的撞种子说明）
 Z_STREAM = 0
 O_STREAM = 1
+# B8：g 上噪声实现的采样流（与 z / o 分流，避免同种子撞流改变已有 β 阶梯）
+NOISE_STREAM = 2
 # source → 臂名；臂名同时是 run 目录的一级（runs_root/beta_<β>/<arm>/<method>/seed<k>）
 B7_ARMS = {"logged": "pi_true", "estimated": "pi_est"}
 
@@ -419,11 +421,20 @@ def _write_scores(scores: dict, root: Path) -> dict:
 
 
 def _load_scores(root: Path, expected_splits) -> dict:
+    scores = _load_scores_partial(root, expected_splits)
+    missing = [s for s in expected_splits if s not in scores]
+    if missing:
+        raise FileNotFoundError(f"复用分数失败：缺少 {missing} 的缓存（{root}）")
+    return scores
+
+
+def _load_scores_partial(root: Path, expected_splits) -> dict:
+    """只加载已存在的 split 缓存；缺的交给调用方补算（补 test 时不重算 train/val）。"""
     scores = {}
     for split in expected_splits:
         path = root / f"{split}.parquet"
         if not path.exists():
-            raise FileNotFoundError(f"复用分数失败：缺少 {path}")
+            continue
         cols = _read_parquet(path)
         scores[split] = {k: cols[k] for k in ("p_star", "ctr_logit", "g")}
     return scores
@@ -698,7 +709,7 @@ def _predict_cvr(scorer: dict, src, batch_size: int, device: str,
     return np.concatenate(preds).astype(np.float32)
 
 
-def evaluate_runs(runs: dict, labels: str, parquet: str, split: str = "val",
+def evaluate_runs(runs: dict, labels: str, parquet: str, split: str = "test",
                   batch_size: int = 8192, device: str = "cpu", limit: int = 0) -> dict:
     """对每个 β × method × seed 计算 Bias = E[ẑ − p*] 与 MSE，按种子聚合并与基线作差。"""
     p_star = _read_parquet(Path(labels) / "d_full" / f"{split}.parquet")["p_star"]
@@ -802,7 +813,7 @@ def _resolve_parquet(labels, parquet: str = "") -> str:
     return parquet
 
 
-def run_selfcheck(labels: str, runs_root: str, parquet: str = "", split: str = "val",
+def run_selfcheck(labels: str, runs_root: str, parquet: str = "", split: str = "test",
                   betas=None, seeds=TRAINING_SEEDS, batch_size: int = 8192,
                   device: str = "cpu", limit: int = 0,
                   tolerance: float = BETA0_BIAS_TOL,
@@ -854,7 +865,7 @@ def run_selfcheck(labels: str, runs_root: str, parquet: str = "", split: str = "
 
 
 
-def evaluate_b7(labels: str, runs_root: str, parquet: str = "", split: str = "val",
+def evaluate_b7(labels: str, runs_root: str, parquet: str = "", split: str = "test",
                 betas=None, seeds=TRAINING_SEEDS, batch_size: int = 8192,
                 device: str = "cpu", limit: int = 0) -> dict:
     """B7：同一批 β × 种子下，按臂评估并逐对比较，产物落 `b7_compare.json`。
@@ -935,7 +946,8 @@ def build(parquet: str, teacher: str, ctr_model: str, work: str, out: str,
           splits=("train", "val"), betas=DEFAULT_BETAS, seed: int = BENCHMARK_SEED,
           target_ctr: float = 0.04, batch_size: int = 8192, device: str = "cpu",
           limit: int = 0, run_name: str = "", force: bool = False,
-          reuse_scores: bool = False, data_overrides: dict = None) -> dict:
+          reuse_scores: bool = False, data_overrides: dict = None,
+          noise_sigma: float = 0.0) -> dict:
     """跑完 C5 四步，返回 metadata（自测可直接断言）。"""
     if not 0.0 <= target_ctr <= 1.0:
         raise ValueError(f"target_ctr 必须在 [0,1]，收到 {target_ctr}")
@@ -953,10 +965,38 @@ def build(parquet: str, teacher: str, ctr_model: str, work: str, out: str,
 
     # 步骤 1：p* 与 g
     if reuse_scores:
-        scores = _load_scores(scores_dir, splits)
+        cached = _load_scores_partial(scores_dir, splits)
         cache_meta_path = work_run / "scores_meta.json"
         cache_meta = json.loads(cache_meta_path.read_text(encoding="utf-8")) if cache_meta_path.exists() else {}
-        print(f"[C5 1/4] 复用 {scores_dir} 的分数缓存", flush=True)
+        missing = [s for s in splits if s not in cached]
+        print(f"[C5 1/4] 复用 {scores_dir}：命中 {sorted(cached)}，缺 {missing}", flush=True)
+        if missing:
+            # 首跑的 teacher / ctr_model 已记录在 scores_meta.json，补 split 时直接沿用
+            teacher = teacher or cache_meta.get("teacher")
+            ctr_model = ctr_model or cache_meta.get("ctr_model")
+            if not teacher or not ctr_model:
+                raise ValueError(f"补算 {missing} 需要 --teacher 与 --ctr-model（缓存里没有这两个路径）")
+            sources = _build_sources(Path(parquet), missing, data_overrides)
+            teacher_info = load_scorer(teacher, "cvr", device)
+            ctr_info = load_scorer(ctr_model, "ctr", device)
+            print(f"[C5 1/4] 补算 {missing}：teacher={teacher_info['model_name']} "
+                  f"ckpt={teacher_info['ckpt']} | pCTR={ctr_info['model_name']} "
+                  f"ckpt={ctr_info['ckpt']}", flush=True)
+            new_scores = score_sources(sources, teacher_info, ctr_info, batch_size, device, limit)
+            meta_new = _write_scores(new_scores, scores_dir)
+            cached.update(new_scores)
+            cache_meta.setdefault("splits", {}).update(meta_new["splits"])
+            cache_meta.update({
+                "parquet": str(parquet), "teacher": teacher, "ctr_model": ctr_model,
+                "limit": int(limit),
+                "splits_requested": list(dict.fromkeys(
+                    list(cache_meta.get("splits_requested") or []) + [str(s) for s in missing]
+                )),
+            })
+            cache_meta_path.write_text(
+                json.dumps(cache_meta, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        scores = {s: cached[s] for s in splits}
         teacher_desc = cache_meta.get("teacher", teacher)
         ctr_desc = cache_meta.get("ctr_model", ctr_model)
     else:
@@ -982,14 +1022,30 @@ def build(parquet: str, teacher: str, ctr_model: str, work: str, out: str,
         teacher_desc, ctr_desc = teacher, ctr_model
 
     p_all = np.concatenate([scores[s]["p_star"] for s in splits])
-    g_all = np.concatenate([scores[s]["g"] for s in splits])
+    g_all = np.concatenate([scores[s]["g"] for s in splits]).astype(np.float64)
     ctr_all = np.concatenate([scores[s]["ctr_logit"] for s in splits])
     n_total = int(len(p_all))
     if n_total == 0:
         raise ValueError("没有任何被选中的曝光行")
 
-    qstats = p_star_quantile_stats(p_all)
-    print(f"[C5] p* P10={qstats['p10']:.6g} P50={qstats['p50']:.6g} "
+    # B8 倾向质量扫描：g 加固定实现的噪声，削弱「日志策略可由特征恢复」的部分。
+    # 每个臂一个 σ，噪声实现由 (seed, NOISE_STREAM, σ) 钉住，同一臂内所有方法/种子共用，
+    # 因此 x=AUC(ẽ, π_true) 在臂内不随训练种子漂移，误差棒只含训练波动。
+    if noise_sigma > 0:
+        eps_rng = _rng(seed, NOISE_STREAM, float(noise_sigma))
+        eps = np.concatenate([eps_rng.standard_normal(int(len(scores[s]["p_star"])))
+                              for s in splits])
+        g_all = g_all + math.sqrt(1.0 - RHO * RHO) * float(noise_sigma) * eps
+        print(f"[C5 B8] g 注入噪声 σ={noise_sigma}（实现钉在 seed={seed}, stream={NOISE_STREAM}）",
+              flush=True)
+    g_all = g_all.astype(np.float32)
+
+    # b 的求解与 B3 分位比都只在 train 上做：train 是唯一被 IPS 加权的人群。
+    # 把 val/test 并进二分池会让 E[π]=4% 落在错误人群上（test 的 p* 均值约为 train 的 2 倍，
+    # 4.30M 行会主导 8.53M 行的均值，把 train 的 π̄ 压到 2.2% 一档，点击量腰斩）。
+    n_bisect = int(len(scores["train"]["p_star"])) if "train" in scores else n_total
+    qstats = p_star_quantile_stats(p_all[:n_bisect])
+    print(f"[C5] p*(train, n={n_bisect:,}) P10={qstats['p10']:.6g} P50={qstats['p50']:.6g} "
           f"P90={qstats['p90']:.6g} | P90/P10={qstats['ratio']:.3f}", flush=True)
     assert_p_star_dispersion(qstats)
 
@@ -997,8 +1053,8 @@ def build(parquet: str, teacher: str, ctr_model: str, work: str, out: str,
     z_rng = _rng(seed, Z_STREAM)
     z_all = (z_rng.random(n_total) < p_all).astype(np.int8)
 
-    # 步骤 2：每个 β 求 b；步骤 3：采样 o 并落盘
-    g_t = torch.from_numpy(g_all)
+    # 步骤 2：每个 β 求 b（只在 train 上钉 E[π]=target_ctr）；步骤 3：采样 o 并落盘
+    g_t = torch.from_numpy(g_all[:n_bisect])
     beta_records = {}
     offsets = {}
     start = 0
@@ -1076,6 +1132,18 @@ def build(parquet: str, teacher: str, ctr_model: str, work: str, out: str,
               f"{record['exposure_conversion_rate']:.5%} of exposures)", flush=True)
 
     # 步骤 4：metadata（所有路径用相对路径，保证两次运行 JSON 一致）
+    # 尺度诊断：g = ρ·L_c + √(1-ρ²)·L_t 只有在两分量已被标准化时才对应名义 ρ，
+    # 这里按实测 σ 与相关反推实际相关，供论文说明 R7 防线的实际强度（不改生成式）。
+    logit_p = np.log(np.clip(p_all, 1e-12, 1) / np.clip(1 - p_all, 1e-12, 1))
+    sigma_cvr, sigma_ctr = float(np.std(logit_p)), float(np.std(ctr_all))
+    corr_cvr_ctr = _corr(logit_p, ctr_all)
+    w_c, w_t = RHO, math.sqrt(1.0 - RHO * RHO)
+    var_g = (w_c**2 * sigma_cvr**2 + w_t**2 * sigma_ctr**2
+             + 2 * w_c * w_t * corr_cvr_ctr * sigma_cvr * sigma_ctr)
+    corr_actual = ((w_c * sigma_cvr + w_t * corr_cvr_ctr * sigma_ctr) / math.sqrt(var_g)
+                   if var_g > 0 else 0.0)
+    var_g_indep = w_c**2 * sigma_cvr**2 + w_t**2 * sigma_ctr**2
+    corr_if_indep = (w_c * sigma_cvr / math.sqrt(var_g_indep)) if var_g_indep > 0 else 0.0
     meta = {
         "benchmark": "C5_semisynth",
         "version": 1,
@@ -1087,6 +1155,10 @@ def build(parquet: str, teacher: str, ctr_model: str, work: str, out: str,
         # B5 自检按这个路径回读特征；row_id 依赖分片顺序，换目录必须报错
         "parquet": str(parquet),
         "target_ctr": float(target_ctr),
+        "bisect_on": "train",
+        "n_bisect": int(n_bisect),
+        "reporting_split": "test",
+        "noise_sigma": float(noise_sigma),
         "rho": float(RHO),
         "betas": [float(v) for v in betas],
         "bisection_steps": BISECTION_STEPS,
@@ -1097,8 +1169,23 @@ def build(parquet: str, teacher: str, ctr_model: str, work: str, out: str,
             "max": float(p_all.max()),
             "quantile_ratio_threshold": MIN_P_QUANTILE_RATIO,
         },
-        "corr_g_teacher_logit": _corr(g_all, np.log(np.clip(p_all, 1e-12, 1) / np.clip(1 - p_all, 1e-12, 1))),
+        # 基准规模与来源：论文里"基准在 10% 分层子集上扫描"直接引这里
+        "dataset": {
+            "parquet": str(parquet),
+            "n_rows": n_total,
+            "splits": {s: {"n_rows": int(len(scores[s]["p_star"]))} for s in splits},
+            "note": "parquet 指向哪份数据就是哪份基准；10% 分层子集为 data/aliccp/30_sample",
+        },
+        "corr_g_teacher_logit": _corr(g_all, logit_p),
         "corr_g_ctr_logit": _corr(g_all, ctr_all),
+        "score_diagnostics": {
+            "sigma_cvr_logit": sigma_cvr,
+            "sigma_ctr_logit": sigma_ctr,
+            "corr_cvr_ctr": corr_cvr_ctr,
+            "nominal_rho": RHO,
+            "corr_g_cvr_logit_from_sigma": corr_actual,
+            "corr_g_cvr_logit_if_independent": corr_if_indep,
+        },
         "score": {"teacher": teacher_desc, "ctr_model": ctr_desc},
         "d_full": {
             "dir": "d_full",
@@ -1181,13 +1268,16 @@ def main():
     parser.add_argument("--device", default=defaults.get("device", "cpu"))
     parser.add_argument("--limit", type=int, default=0, help="只取前 N 行（自测用）")
     parser.add_argument("--reuse-scores", action="store_true", help="复用 work 下的分数缓存")
+    parser.add_argument("--noise-sigma", type=float, default=float(defaults.get("noise_sigma", 0.0)),
+                        help="B8：g 上的高斯噪声标准差，0 表示不注入")
     parser.add_argument("--force", action="store_true", help="覆盖已存在的输出目录")
     parser.add_argument("--stage", choices=("build", "selfcheck", "b7"), default="build",
                         help="build=四步造数；selfcheck=B5；b7=真实 π_β 与估计倾向两臂对照")
     parser.add_argument("--labels", default="", help="selfcheck / b7：C5 生成物目录（含 d_full/）")
     parser.add_argument("--runs-root", default="",
                         help="selfcheck：beta_<β>/<method>/seed<k>；b7：beta_<β>/<arm>/<method>/seed<k>")
-    parser.add_argument("--split", default="val", help="selfcheck / b7：评估 split（默认 val，须未参与训练）")
+    parser.add_argument("--split", default="test",
+                        help="selfcheck / b7：上报 split（默认 test；val 只做早停与 T/τ 拟合）")
     parser.add_argument("--tolerance", type=float, default=BETA0_BIAS_TOL,
                         help="selfcheck：β=0 时与基线偏差差的绝对上限")
     parser.add_argument("--selfcheck-seeds", nargs="+", type=int, default=list(TRAINING_SEEDS),
@@ -1242,6 +1332,7 @@ def main():
         seed=args.seed, target_ctr=args.target_ctr, batch_size=args.batch_size,
         device=args.device, limit=args.limit, run_name=args.run_name,
         force=args.force, reuse_scores=args.reuse_scores,
+        noise_sigma=args.noise_sigma,
     )
 
 

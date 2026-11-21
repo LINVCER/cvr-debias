@@ -3,3 +3,6 @@ name: ips
 alpha: 0.01
 gamma: 0
 orth_lambda: 0
+# 受控实验：logged 倾向也过温度与 τ 截断（null 表示沿用原始 π_β，不做任何处理）
+propensity_T: null
+propensity_tau: null

@@ -56,6 +56,22 @@ def select_tau(logits, temperature: float, alpha: float) -> float:
     return max(float(torch.quantile(calib, float(alpha))), EPS)
 
 
+def ips_ess(click, e) -> dict:
+    """全曝光集上 IPS 权重 o/ẽ 的 ESS，供 α 准则与 MRDR 共用一个口径。
+
+    ESS = (Σw)²/Σw²，w = o/ẽ（未点击样本权重为 0，因此 ESS ≤ 点击数）。
+    ESS 随 τ 增大而增大（截断压掉低 ẽ 的长尾），其倒数就是 IPS 估计量的方差项。
+    """
+    click_t = torch.as_tensor(click, dtype=torch.float32)
+    e_t = torch.as_tensor(e, dtype=torch.float32)
+    w = (click_t / e_t).double()
+    n_click = int((click_t > 0.5).sum())
+    denom = w.pow(2).sum()
+    if float(denom) <= 0:
+        return {"ess": 0.0, "n_click": n_click, "n_all": int(w.numel())}
+    return {"ess": float(w.sum().pow(2) / denom), "n_click": n_click, "n_all": int(w.numel())}
+
+
 def select_alpha(
     logits,
     click,
@@ -65,34 +81,49 @@ def select_alpha(
 ) -> dict:
     """在验证集上选 α。
 
-    准则 = ECE（校准误差）+ var_weight × 点击样本上 1/ẽ 的变异系数平方。
-    前者随 α 增大而变差（截断引入偏差），后者随 α 增大而变好（权重不再爆炸），
-    两者相加形成单峰，这就是命题 P2/P3 在实验上的可观测形式。
+    准则 = ECE（校准误差）+ var_weight × IPS 权重方差项，两项都归一化到
+    「不截断（τ→0）」参考点，1.0 表示与不截断持平。
 
-    ECE 必须算在**截断后**的 ẽ 上：若用未截断的 calib，ECE 对 α 是常数，
-    准则退化成「只看方差」，必然选中最大的 α，单峰也就无从验证。
+    两处 D6 修复：
+    1. 量纲：ECE ~1e-3、方差项 ~O(1)，直接相加等于只优化方差项。各自除以参考值后
+       才可比，且不改变准则的单峰结构；
+    2. 取样集：方差项原先只在**点击样本**上算 1/ẽ 的变异系数。截断影响的是
+       e<τ 的样本，而这些样本最不容易被点击（α=0.05 时点击样本里 e<τ 仅约 0.3%），
+       于是方差项对 α 几乎不动，准则退化成只看 ECE，而 ECE 在 τ→0 时最小——
+       这正是 α 退化的机制。估计量 Var[(1/N)Σ oδ/ẽ] 的每项含 δ²(1−e)/e，
+       低 e 样本即使很少被点击，一旦被点击就贡献巨大方差，只看点击等于把尾部切掉。
+       现在改为**全曝光集**上 w=o/ẽ 的 ESS 倒数，与 MRDR 的阈值口径同一套代码。
+
+    ECE 仍算在**截断后**的 ẽ 上：若用未截断的 calib，ECE 对 α 是常数，准则就只剩方差项。
     """
     logits = torch.as_tensor(logits, dtype=torch.float32)
     click_t = torch.as_tensor(click, dtype=torch.float32)
     calib = torch.sigmoid(logits / float(temperature))
+    e_ref = calib.clamp_min(EPS)
+    ref_ess = ips_ess(click_t, e_ref)["ess"]
+    var_ref = 1.0 / max(ref_ess, EPS)
+    ece_ref = float(ece(click_t.numpy(), e_ref.numpy()))
     best = {"alpha": 0.0, "tau": 0.0, "score": float("inf")}
     candidates = []
     for a in alphas:
         tau = select_tau(logits, temperature, a)
         e = calib.clamp_min(max(tau, EPS))
-        pos_w = 1.0 / e[click_t > 0.5]
-        if pos_w.numel() > 1 and float(pos_w.mean()) > 0:
-            rel_var = float(pos_w.var(unbiased=False) / pos_w.mean().pow(2))
-        else:
-            rel_var = 0.0
+        ess_a = ips_ess(click_t, e)
+        var_term = 1.0 / max(ess_a["ess"], EPS)
         ece_a = float(ece(click_t.numpy(), e.numpy()))
-        score = ece_a + var_weight * rel_var
+        ece_ratio = ece_a / max(ece_ref, 1e-12)
+        var_ratio = var_term / max(var_ref, 1e-12)
+        score = ece_ratio + var_weight * var_ratio
         # REC-2：分量逐 α 留存，图 8 的单峰曲线只能靠这组数画，事后无法补算
         candidates.append({
             "alpha": float(a), "tau": float(tau), "ece": ece_a,
-            "rel_var": rel_var, "score": float(score),
+            "var_term": var_term, "ess": ess_a["ess"],
+            "ess_click_ratio": ess_a["ess"] / max(ess_a["n_click"], 1),
+            "score": float(score),
+            "ece_ratio": float(ece_ratio), "var_ratio": float(var_ratio),
         })
         if score < best["score"]:
             best = {"alpha": float(a), "tau": float(tau), "score": float(score)}
     best["candidates"] = candidates
+    best["ref"] = {"ece": ece_ref, "var_term": var_ref, "ess": ref_ess}
     return best

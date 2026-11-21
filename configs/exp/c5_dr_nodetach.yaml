@@ -1,0 +1,22 @@
+# C5 消融：DR 的插补项不 detach（detach_imp=false），用于分离 D4 与 D5。
+#
+# 主表里 ips 与 dr 两行的差异混合了两个因素：
+# - detach_imp=true 时 DR 对 CVR 塔的梯度逐项等于 IPS（D4）；
+# - 两者任务数不同（3 vs 4），不确定性加权下权重也不同（D5）。
+# 这 6 个 run（β=2、3 种子 × 2 组对照）给出 detach 这一项的边际贡献，
+# 同时就是表 5 消融表的一行。
+#
+# 除 loss.detach_imp 外，其余口径与 c5_b5 完全一致，保证只变这一个开关。
+name: c5_dr_nodetach
+overrides:
+  te.enabled: false
+  train.epochs: 8
+  train.batch_size: 1024
+  train.eval_split: test
+  loss.weighting: fixed
+  loss.weights: {ctr: 1.0, ctcvr: 1.0, cvr: 1.0, imp: 1.0}
+  loss.detach_imp: false
+  early_stopping.enabled: true
+  early_stopping.monitor: val_ctr_auc
+  early_stopping.patience: 2
+  early_stopping.min_delta: 0.0001

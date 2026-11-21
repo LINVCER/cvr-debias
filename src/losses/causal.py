@@ -135,6 +135,19 @@ def imp_mse_loss(imp: torch.Tensor, cvr_logit: torch.Tensor, conv: torch.Tensor,
     return ((delta - imp).pow(2) * click).sum() / click.sum().clamp_min(1.0)
 
 
+def mrdr_weight(e: torch.Tensor, click: torch.Tensor, w_cap: float | None = None) -> torch.Tensor:
+    """MRDR 权重 (1-ẽ)/ẽ²；w_cap 给定时按上界截断。
+
+    w ∝ 1/ẽ²，尾部方差极大：单点 ẽ=4.9e-5 的权重就是 4.17e8，能把点击样本的
+    ESS=(Σw)²/Σw² 从数十万压到个位数。截断是压尾部方差的唯一手段，但会引入偏差，
+    因此阈值按「ESS ≥ 点击数 10% 的最大可行 c」反解，而不是拍分位数。
+    """
+    w = click * (1.0 - e) / e.pow(2)
+    if w_cap is not None and float(w_cap) > 0:
+        w = w.clamp_max(float(w_cap))
+    return w
+
+
 def vr_dr_loss(
     cvr_logit: torch.Tensor,
     imp: torch.Tensor,
@@ -145,15 +158,28 @@ def vr_dr_loss(
     detach_imp: bool = True,
     self_normalized: bool = False,
     normalizer: "SelfNormalizer | None" = None,
+    w_cap: float | None = None,
+    self_normalized_imp: bool = False,
+    return_stats: bool = False,
 ) -> tuple:
-    """方差正则双重稳健损失（C2）。
+    """方差正则双重稳健损失（C2），**截断 / 自归一化 MRDR** 口径。
 
     插补塔的训练目标改为 DR 估计量方差上界的加权平方误差，
-    权重 (1-ẽ)/ẽ² 正是 MRDR 的推导结果。
+    权重 (1-ẽ)/ẽ² 正是 MRDR 的推导结果。本研究的三处改造必须同时声明，
+    不能声称与原 MRDR 等价（论文口径）：
+
+    1. 截断：w ← min(w, w_cap)，压住 1/ẽ² 的尾部方差；
+    2. 自归一化：分母 click.sum() → Σw，把 imp 项从「Σw 量级」拉回
+       「(δ−δ̂)² 的加权平均」量级（约 ×1/1000）；
+    3. gamma：自归一化后 imp 仍是 (δ−δ̂)² 的均值，与 ctr/cvr/ctcvr 三项
+       不在同一尺度，用 gamma 补偿，而不是让它单项主导总损失。
 
     :param detach_imp: dr 部分的 imp 是否 detach。
     :param self_normalized: 见 `dr_loss`；SNIPS 下可安全取 detach_imp=False。
-    :return: (dr, gamma * imp_loss)
+    :param w_cap: MRDR 权重上界；None 表示不截断（仅用于对照）。
+    :param self_normalized_imp: imp 项分母换 Σw（Hajek 形式）。
+    :param return_stats: 额外返回 imp 项的原始/归一化读数，供插桩落盘。
+    :return: (dr, gamma * imp_loss[, stats])
     """
     delta = F.binary_cross_entropy_with_logits(cvr_logit, conv.float(), reduction="none")
     if self_normalized:
@@ -168,6 +194,33 @@ def vr_dr_loss(
         imp_for_dr = imp.detach() if detach_imp else imp
         dr = (imp_for_dr + click * (delta - imp_for_dr) / e).mean()
 
-    w = click * (1.0 - e) / e.pow(2)
-    imp_loss = (w * (delta.detach() - imp).pow(2)).sum() / click.sum().clamp_min(1.0)
-    return dr, gamma * imp_loss
+    w = mrdr_weight(e, click, w_cap)
+    sq = w * (delta.detach() - imp).pow(2)
+    numerator = sq.sum()
+    # 原始口径（分母点击数）留作对照：修复前后 imp 的量级差正是自归一化的效果
+    imp_raw = numerator / click.sum().clamp_min(1.0)
+    w_sum = w.sum()
+    imp_loss = numerator / w_sum.clamp_min(EPS) if self_normalized_imp else imp_raw
+    if not return_stats:
+        return dr, gamma * imp_loss
+
+    wd = w.detach().double()
+    cap_hits = 0
+    if w_cap is not None and float(w_cap) > 0:
+        # 计数器：本轮有多少个「样本」的原始权重被截到。cap 未触发必须是可验证事实，
+        # 不是假设——全 0 才能在论文里写「兜底未触发」
+        raw = click * (1.0 - e) / e.pow(2)
+        cap_hits = int((raw > float(w_cap)).sum())
+    stats = {
+        "imp_raw": float(imp_raw.detach()),
+        "imp_norm": float(imp_loss.detach()),
+        "w_cap": None if w_cap is None else float(w_cap),
+        "w_cap_hits": cap_hits,
+        "w_sum": float(w_sum.detach()),
+        "w_max": float(wd.max()) if wd.numel() else 0.0,
+        "w_ess": float(wd.sum().pow(2) / wd.pow(2).sum().clamp_min(1e-30))
+        if wd.numel() else 0.0,
+        "n_click": int(click.sum().detach()),
+        "gamma": float(gamma),
+    }
+    return dr, gamma * imp_loss, stats
