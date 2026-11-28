@@ -537,6 +537,32 @@ def predict(model, split, batch_size: int, device, max_rows: int = 0, num_worker
     return res
 
 
+QUANTILE_MAX = 1 << 24  # torch.quantile 的元素上限，超过即 "input tensor is too large"
+
+
+def _quantiles(values: torch.Tensor, qs) -> list:
+    """分位数（线性插值）；超过 torch.quantile 上限时改用排序实现。
+
+    test 曝光空间 4,301 万行超过 2^24，torch.quantile 会直接报错。排序 + 线性插值
+    与 torch 的口径相同（同一分位点、同一插值公式），val（211 万行）仍走原生实现，
+    因此已复现的 val 读数逐位不变。用 numpy 排序是为了不额外生成 int64 索引。
+    """
+    if values.numel() <= QUANTILE_MAX:
+        return [float(torch.quantile(values, q)) for q in qs]
+    s = np.sort(values.detach().cpu().numpy())
+    n = s.size
+    out = []
+    for q in qs:
+        pos = float(q) * (n - 1)
+        lo = int(math.floor(pos))
+        hi = min(lo + 1, n - 1)
+        frac = pos - lo
+        a, b = float(s[lo]), float(s[hi])
+        # 插值在 float64 里做、再回落原 dtype：与 torch 的结果一致到 float32 的 1–2 ULP
+        out.append(float(np.asarray(a + (b - a) * frac, dtype=s.dtype)))
+    return out
+
+
 def _inv_e_stats(pred: dict, calib: dict) -> dict:
     """记录 1/e 的分布：图 5（校准前后 1/e 箱线图）的唯一直接证据，事后无法补。
 
@@ -554,7 +580,7 @@ def _inv_e_stats(pred: dict, calib: dict) -> dict:
     ):
         w = (1.0 / propensity_score(ctr, t, tau)).detach()
         out[tag] = {
-            "inv_e_q": [float(torch.quantile(w, q)) for q in (0.5, 0.9, 0.99, 1.0)],
+            "inv_e_q": _quantiles(w, (0.5, 0.9, 0.99, 1.0)),
             "inv_e_mean": float(w.mean()),
             "n": int(w.numel()),
         }
@@ -578,7 +604,7 @@ def _wide_diagnostics(pred: dict) -> dict:
     ad = deep.abs()
     return {
         "corr_deep_wide": float((dc * wc).sum() / denom) if denom > 0 else 0.0,
-        "deep_abs_q": [float(torch.quantile(ad, q)) for q in (0.5, 0.9, 0.99, 1.0)],
+        "deep_abs_q": _quantiles(ad, (0.5, 0.9, 0.99, 1.0)),
         "deep_abs_mean": float(ad.mean()),
         "deep_std": float(deep.std()),
         "wide_abs_mean": float(wide.abs().mean()),
@@ -676,17 +702,20 @@ def _attach_p_star(pred: dict, cfg: dict, split: str) -> None:
     pred["p_star"] = torch.from_numpy(p_star.astype(np.float32))
 
 
-def _dump_pred(run_dir, split: str, pred: dict) -> str:
+def _dump_pred(run_dir, split: str, pred: dict, half: bool = False) -> str:
     """落盘样本级预测，供后续 bootstrap 直接重采样，不重跑模型。
 
-    只存 float32 的 logits 与 int8 标签；p* 与 propensity 从造数产物按行序读，不重复存。
+    默认 float32 的 logits 与 int8 标签；half=True 时 logits 存 float16（约省一半空间，
+    代价是 logit 量化到 2^-11 相对精度，对 AUC 与分位诊断无实质影响）。
+    p* 与 propensity 从造数产物按行序读，不重复存。
     """
     path = Path(run_dir) / "pred" / f"{split}.npz"
     path.parent.mkdir(parents=True, exist_ok=True)
     arrays = {}
+    dtype = np.float16 if half else np.float32
     for key in ("ctr", "cvr", "imp"):
         if pred.get(key) is not None:
-            arrays[key] = pred[key].detach().cpu().numpy().astype(np.float32)
+            arrays[key] = pred[key].detach().cpu().numpy().astype(dtype)
     for key in ("click", "conv"):
         if pred.get(key) is not None:
             arrays[key] = pred[key].detach().cpu().numpy().astype(np.int8)
@@ -1093,7 +1122,7 @@ def run(cfg: dict, predict_only: bool = False) -> dict:
         pred = predict(model, data[split], batch_size, device, max_rows=eval_max_rows,
                        num_workers=num_workers, drop_cols=drop_cols, te_encoders=te_encoders)
         _attach_p_star(pred, cfg, split)
-        pred_path = _dump_pred(run_dir, split, pred)
+        pred_path = _dump_pred(run_dir, split, pred, half=bool(train_cfg.get("dump_fp16", False)))
         diag = {"eval_split": split, "pred_path": pred_path, "n": int(len(pred["click"]))}
         corr = _corr_ctr_cvr(pred)
         if corr:
@@ -1384,7 +1413,7 @@ def run(cfg: dict, predict_only: bool = False) -> dict:
     _attach_p_star(eval_pred, cfg, eval_split)
     t_metrics = time.time()
     metrics = evaluate(eval_pred, calib)
-    pred_path = _dump_pred(run_dir, eval_split, eval_pred)
+    pred_path = _dump_pred(run_dir, eval_split, eval_pred, half=bool(train_cfg.get("dump_fp16", False)))
     print(f"[eval] {eval_split} 推理 {t_metrics - t_eval:.1f}s，指标计算 {time.time() - t_metrics:.1f}s，"
           f"预测落盘 {pred_path}", flush=True)
 
