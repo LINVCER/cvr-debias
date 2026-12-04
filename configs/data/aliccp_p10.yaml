@@ -1,0 +1,29 @@
+# A1 稳定性分析：训练数据 10% 档（按 uid 哈希取模抽样，非转化正例下采样）
+#
+# - 训练集：`20_processed/train`（已重切后的 40,184,732 行，100% 档无额外过滤），
+#   只叠加独立哈希桶 splitmix64(uid) % 100 < 10；因此 10% ⊂ 25% ⊂ 100% 天然嵌套；
+# - 不叠加 `uid % 100 >= 5`：val 已从旧 train 切出，20_processed/train 里不含 val 用户，
+#   再用切分谓词会白丢 5% 行（实测 38,181,614 而非 40,184,732）；
+# - val / test 固定为官方切分，绝不抽样；
+# - 目标编码表必须在本档抽样后的 train 上重建（artifacts/te/aliccp_p10_f6.npz）。
+data_root: data/aliccp
+dirs:
+  raw: data/aliccp/00_raw
+  interim: data/aliccp/10_interim
+  processed: data/aliccp/20_processed
+  sample: data/aliccp/30_sample
+  semisynth: data/aliccp/40_semisynth
+  reports: data/aliccp/90_reports
+# 已物化的抽样分片（scripts/materialize_sample.py）：行集与 TE 表统计的行集逐位一致。
+# 保留 train_uid_filter 作幂等谓词（行已全部满足），防止误指回全量目录时静默不抽样。
+train_shards: data/aliccp/30_sample/p10/train
+train_uid_filter: {hash_mod: 100, hash_keep_max: 10}
+val_shards: data/aliccp/20_processed/val
+test_shards: data/aliccp/20_processed/test
+vocab: data/aliccp/20_processed/vocab.json
+label_cols: [click, conversion]
+seps:
+  feature: "\x01"
+  field: "\x02"
+  weight: "\x03"
+sample_ratio: 0.1

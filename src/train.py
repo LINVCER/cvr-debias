@@ -39,6 +39,7 @@ from src.losses.causal import (
     ips_loss,
     naive_cvr_loss,
     propensity_score,
+    snips_loss,
     vr_dr_loss,
 )
 from src.losses.regularizer import orthogonal_penalty
@@ -255,7 +256,7 @@ def load_data(cfg: dict) -> dict:
     name = cfg.get("data_name", "synthetic")
     if name == "synthetic":
         return synthetic.generate(cfg["data"])
-    if name in ("aliccp", "aliccp_10p"):
+    if name in ("aliccp", "aliccp_10p", "aliccp_p10"):
         # 真实数据只返回分片目录，训练循环惰性产批；全量拼接会超出内存
         return dataset.aliccp_paths(cfg["data"])
     if name == "semisynth":
@@ -345,7 +346,7 @@ def task_names_for(loss_name: str) -> list:
         return ["cvr"]
     if loss_name == "esmm":
         return ["ctr", "ctcvr"]
-    if loss_name == "ips":
+    if loss_name in ("ips", "snips"):
         return ["ctr", "ctcvr", "cvr"]
     if loss_name in ("dr", "vrdr"):
         return ["ctr", "ctcvr", "cvr", "imp"]
@@ -367,7 +368,7 @@ def compute_loss(out, batch, loss_cfg, calib, weighting, normalizer=None,
 
     e = None
     if out.get("ctr_logit") is not None:
-        if propensity_source == "logged" and name in ("ips", "dr", "vrdr"):
+        if propensity_source == "logged" and name in ("ips", "snips", "dr", "vrdr"):
             # B7-a：纠偏权重用生成器落盘的真实 π_β。缺列直接报错，
             # 不静默退回估计倾向，否则两臂会悄悄变成同一个实验
             if "propensity" not in batch:
@@ -401,6 +402,8 @@ def compute_loss(out, batch, loss_cfg, calib, weighting, normalizer=None,
             pass                                  # pCVR 只作为中间量，不直接受监督
         elif name == "ips":
             losses["cvr"] = ips_loss(out["cvr_logit"], click, conv, e)
+        elif name == "snips":
+            losses["cvr"] = snips_loss(out["cvr_logit"], click, conv, e)
         elif name == "dr":
             if out.get("imp") is None:
                 raise ValueError("dr 需要插补塔输出（imp），当前模型不提供；用 uc_escm")

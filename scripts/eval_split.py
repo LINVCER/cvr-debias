@@ -52,8 +52,15 @@ def iter_runs(roots: list, only: set, skip_zero: bool) -> list:
             name = f"{payload['config']['model_name']}_{payload['config']['loss_name']}"
             if only and name not in only:
                 continue
-            out.append((p.parent, payload))
+            out.append((Path(root), p.parent, payload))
     return out
+
+
+def out_run_dir(root: Path, rd: Path, out_root: Path) -> Path:
+    """--out-root 给定时按 run 在各根目录内的相对路径重定向产物（支持 E/C 分处两盘）。"""
+    if out_root is None:
+        return rd
+    return out_root / rd.relative_to(root)
 
 
 def build(seed_payload: dict, device):
@@ -113,6 +120,7 @@ def main() -> int:
     ap.add_argument("--only", default="", help="只跑指定 model_loss，逗号分隔")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--dump", action="store_true", help="落盘样本级预测（test 模式压缩口径）")
+    ap.add_argument("--out-root", default="", help="按 run 相对路径把产物重定向到该根（如 C:/BISHE_artifacts/runs/b_a1_p10）")
     ap.add_argument("--out", default="", help="汇总 JSON 落点")
     args = ap.parse_args()
 
@@ -124,11 +132,12 @@ def main() -> int:
     if not runs:
         print("没有匹配的 run", flush=True)
         return 1
+    out_root = Path(args.out_root) if args.out_root else None
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    batch = int(runs[0][1]["config"]["train"]["batch_size"])
+    batch = int(runs[0][2]["config"]["train"]["batch_size"])
     results, failed = [], 0
-    for rd, payload in runs:
+    for root, rd, payload in runs:
         cfg, data, model, drop_cols, te_encoders, ckpt = build(payload, device)
         calib = payload["metrics"]["calibration"]
         tag = f"{cfg['model_name']}_{cfg['loss_name']}_seed{int(cfg['train']['seed'])}"
@@ -138,11 +147,16 @@ def main() -> int:
         _attach_p_star(pred, cfg, split)
         metrics = evaluate(pred, calib)
         dt = time.time() - t0
-        rec = {"run": rd.resolve().relative_to(ROOT).as_posix(), "split": split, "n": int(len(pred["click"])),
+        try:
+            rel_run = rd.resolve().relative_to(ROOT)
+        except ValueError:
+            rel_run = rd
+        rec = {"run": rel_run.as_posix(), "split": split, "n": int(len(pred["click"])),
                "seconds": round(dt, 1), "metrics": metrics}
+        dump_dir = out_run_dir(root, rd, out_root)
         if args.dump:
             half = split == "test"
-            rec["pred_path"] = _dump_pred(rd, split, pred, half=half)
+            rec["pred_path"] = _dump_pred(dump_dir, split, pred, half=half)
         if args.mode == "verify":
             diffs = compare(payload["metrics"], metrics)
             rec["diffs"] = diffs
@@ -153,7 +167,7 @@ def main() -> int:
             for k, a, b in diffs[:8]:
                 print(f"    {k}: old={a} new={b}", flush=True)
         else:
-            out = rd / "pred" / f"{split}_metrics.json"
+            out = dump_dir / "pred" / f"{split}_metrics.json"
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(json.dumps({"metrics": metrics, "calibration": calib,
                                        "ckpt": str(ckpt), "n": rec["n"],
@@ -165,7 +179,8 @@ def main() -> int:
                   f"ctcvr_auc={metrics.get('ctcvr_exposure', {}).get('auc')}", flush=True)
         results.append(rec)
 
-    out = Path(args.out) if args.out else Path(args.roots[0]) / f"_{args.mode}_{split}.json"
+    default_out = (out_root or Path(args.roots[0])) / f"_{args.mode}_{split}.json"
+    out = Path(args.out) if args.out else default_out
     out.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"=== {args.mode} 结束：{len(results) - failed}/{len(results)} 通过，汇总 {out}", flush=True)
     return 0 if failed == 0 else 2

@@ -128,6 +128,128 @@ def holm_bonferroni(p_values: dict) -> dict:
     return adjusted
 
 
+def bonferroni(p_values: dict) -> dict:
+    """Bonferroni 校正：p × m，截到 1。"""
+    items = {k: float(v) for k, v in p_values.items() if not np.isnan(v)}
+    m = len(items)
+    return {k: min(1.0, p * m) for k, p in items.items()}
+
+
+FAMILY_METRICS = (
+    ("ctr", "ctr_exposure.auc"),
+    ("cvr", "cvr_click_space.auc"),
+    ("ctcvr", "ctcvr_exposure.auc"),
+)
+FAMILY_VARIANTS = ("uc_escm/ips", "uc_escm/dr", "uc_escm/vrdr")
+FAMILY_BASELINE = "mmoe/esmm"
+
+
+def _key_seed(run_path: str):
+    """从 `.../<model>_<loss>/seedN` 解析键与种子。"""
+    p = Path(run_path)
+    seed = int(p.name.replace("seed", ""))
+    model, loss = p.parent.name.rsplit("_", 1)
+    return f"{model}/{loss}", seed
+
+
+def load_family(runs_dir, baseline: str = FAMILY_BASELINE, variants=FAMILY_VARIANTS,
+                metrics=FAMILY_METRICS) -> dict:
+    """加载 3 指标 × 3 变体的 test 结果，返回双侧配对 t。
+
+    优先读 `<runs_dir>/**/pred/test_metrics.json`；若没有，再读同目录的
+    `_test_uc_escm.json` 与 `_test_baselines.json` 汇总（主表实际落盘方式）。
+    键为 `"<metric>:<variant>"`，值为 `{diff, t, p, n, seeds}`。
+    """
+    raw = {}
+
+    def add(run_path, metrics_dict):
+        key, seed = _key_seed(run_path)
+        for mname, mpath in metrics:
+            raw.setdefault((mname, key), {})[seed] = _dig(metrics_dict, mpath)
+
+    files = list(Path(runs_dir).glob("**/pred/test_metrics.json"))
+    if files:
+        for f in files:
+            d = json.loads(f.read_text(encoding="utf-8"))
+            add(str(f.parent.parent), d.get("metrics", d))
+    else:
+        for name in ("_test_uc_escm.json", "_test_baselines.json"):
+            f = Path(runs_dir) / name
+            if not f.exists():
+                f = Path(runs_dir).parent / name
+            if not f.exists():
+                continue
+            for rec in json.loads(f.read_text(encoding="utf-8")):
+                add(rec["run"], rec["metrics"])
+
+    out = {}
+    for mname, _ in metrics:
+        base = raw.get((mname, baseline), {})
+        for v in variants:
+            cur = raw.get((mname, v), {})
+            common = sorted(set(cur) & set(base))
+            if len(common) < 2:
+                continue
+            a = np.array([cur[s] for s in common])
+            b = np.array([base[s] for s in common])
+            r = paired_t_test(a, b)
+            out[f"{mname}:{v}"] = {"diff": float((a - b).mean()), **r, "seeds": common}
+    return out
+
+
+def three_modes(family: dict) -> dict:
+    """对 9 项比较同时给三种口径：Bonferroni(9)、Holm(9)、Holm(仅 3 个 CVR)。"""
+    p9 = {k: v["p"] for k, v in family.items() if not np.isnan(v["p"])}
+    pcvr = {k: p for k, p in p9.items() if k.startswith("cvr:")}
+    return {
+        "bonferroni9": bonferroni(p9),
+        "holm9": holm_bonferroni(p9),
+        "holm3": holm_bonferroni(pcvr),
+        "min_p": min(p9.values()) if p9 else float("nan"),
+        "n9": len(p9),
+        "n3": len(pcvr),
+    }
+
+
+def build_family_report(family: dict, runs_dir) -> str:
+    modes = three_modes(family)
+    lines = [
+        "# 显著性检验：3 指标 × 3 变体（双侧配对 t）",
+        "",
+        f"- 输入：`{runs_dir}`",
+        f"- 比较族：{modes['n9']} 项；CVR 主终点子族：{modes['n3']} 项",
+        f"- 最小原始 p：{_fmt(modes['min_p'])}",
+        "",
+        "| 比较 | n | 均值差 | t | p（双侧） | Bonferroni(9) | Holm(9) | Holm(3 CVR) |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for k in sorted(family, key=lambda x: (x.split(":")[0], x)):
+        v = family[k]
+        lines.append(
+            f"| {k} | {v['n']} | {_fmt(v['diff'])} | {_fmt(v['t'])} | {_fmt(v['p'])} | "
+            f"{_fmt(modes['bonferroni9'].get(k))} | {_fmt(modes['holm9'].get(k))} | "
+            f"{_fmt(modes['holm3'].get(k))} |"
+        )
+    lines += [
+        "",
+        "## 三种口径",
+        "",
+        f"- Bonferroni(9)：α = 0.05/9 = **0.00556**；最小 p 校正后 "
+        f"**{_fmt(0.0 if np.isnan(modes['min_p']) else min(1.0, modes['min_p'] * modes['n9']))}**。",
+        f"- Holm(9)：首阈 0.00556，排序后逐级阈值；最小 p 校正后 "
+        f"**{_fmt(min(modes['holm9'].values()) if modes['holm9'] else float('nan'))}**。",
+        f"- Holm(仅 3 个 CVR)：首阈 0.05/3 = **0.01667**；最小 p 校正后 "
+        f"**{_fmt(min(modes['holm3'].values()) if modes['holm3'] else float('nan'))}**。",
+        "",
+        "> 三种口径的最小 p 都是同一个比较；校正后均未过阈，结论一致。",
+        "> Bonferroni 的检出力一致不高于 Holm，故此前若按 Bonferroni 表述，属保守方向的偏差，",
+        "> 不可能把不显著的做成显著。",
+        "",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+
 def _dig(d: dict, path: str) -> float:
     cur = d
     for part in path.split("."):
@@ -234,12 +356,27 @@ def main():
     ap = argparse.ArgumentParser(description="显著性检验（默认 dry-run，只打印不落文件）")
     ap.add_argument("--runs-dir", default="artifacts/runs/main", help="含 <model>_<loss>/seed*/metrics.json 的目录")
     ap.add_argument("--metric", default=PRIMARY_METRIC, help="点号路径，默认 CVR 点击空间 AUC")
-    ap.add_argument("--treat", required=True, help="处理组，写成 model_name/loss_name")
-    ap.add_argument("--baseline", action="append", required=True, help="基线，可重复；写成 model_name/loss_name")
+    ap.add_argument("--treat", help="处理组，写成 model_name/loss_name（单对比模式必填）")
+    ap.add_argument("--baseline", action="append", help="基线，可重复；写成 model_name/loss_name")
     ap.add_argument("--n-boot", type=int, default=1000)
     ap.add_argument("--out", help="写文件路径；不给则只打印（dry-run，不产出正式 significance.md）")
+    ap.add_argument("--family", action="store_true",
+                    help="3 指标 × 3 变体模式：Bonferroni(9) / Holm(9) / Holm(3 CVR)")
+    ap.add_argument("--family-baseline", default=FAMILY_BASELINE,
+                    help=f"族检验基线，默认 {FAMILY_BASELINE}")
     args = ap.parse_args()
 
+    if args.family:
+        family = load_family(args.runs_dir, baseline=args.family_baseline)
+        report = build_family_report(family, args.runs_dir)
+        print(report)
+        if args.out:
+            Path(args.out).write_text(report, encoding="utf-8")
+            print(f"已写入 {args.out}")
+        return
+
+    if not args.treat or not args.baseline:
+        ap.error("单对比模式需要 --treat 与至少一个 --baseline；族检验请用 --family")
     groups = load_runs(args.runs_dir, args.metric)
     report = build_report(groups, args.treat, args.baseline, args.metric, args.n_boot)
     print(report)

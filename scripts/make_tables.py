@@ -1,10 +1,15 @@
 """把 artifacts/runs 下的 metrics.json 聚成论文用的 Markdown 表。
 
 手工搬数字进论文是错误与返工的主要来源，主表、消融表都由本脚本生成。
+分组键取自每个 run 自己的 metrics.json 里的 config（exp_name / model_name /
+loss_name / seed），不按目录名猜配置：同一批次的产物可能分散在多个根目录
+（如 E 盘旧 run 与 C 盘新 run），mlp_cvr 也可能落在 b5_full_mlp 而非
+b5_full 子目录，按目录硬匹配会漏行。
 """
 
 import argparse
 import json
+import sys
 from collections import defaultdict
 from pathlib import Path
 
@@ -33,14 +38,32 @@ def _get(metrics: dict, path) -> float:
         return float("nan")
 
 
-def collect(runs_dir: Path) -> dict:
+def run_identity(path: Path, payload: dict) -> tuple:
+    """从 run 自己的 config 取分组键；旧 run 缺字段时回退到目录名。"""
+    cfg = payload.get("config") or {}
+    exp = cfg.get("exp_name") or path.parent.parent.parent.name
+    model_name, loss_name = cfg.get("model_name"), cfg.get("loss_name")
+    model = f"{model_name}_{loss_name}" if model_name and loss_name else path.parent.parent.name
+    seed = (cfg.get("train") or {}).get("seed")
+    if seed is None:
+        seed = path.parent.name
+    return exp, model, seed
+
+
+def collect(runs_dirs: list) -> dict:
     groups = defaultdict(lambda: defaultdict(list))
-    for path in sorted(runs_dir.rglob("metrics.json")):
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        exp = path.parent.parent.parent.name
-        model = path.parent.parent.name
-        for title, key in COLUMNS:
-            groups[(exp, model)][title].append(_get(payload.get("metrics", {}), key))
+    seen = set()
+    for runs_dir in runs_dirs:
+        for path in sorted(Path(runs_dir).rglob("metrics.json")):
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            exp, model, seed = run_identity(path, payload)
+            if (exp, model, seed) in seen:
+                print(f"[warn] 重复 run 已跳过：{path}（exp={exp} model={model} seed={seed}）",
+                      file=sys.stderr)
+                continue
+            seen.add((exp, model, seed))
+            for title, key in COLUMNS:
+                groups[(exp, model)][title].append(_get(payload.get("metrics", {}), key))
     return groups
 
 
@@ -55,11 +78,12 @@ def fmt(values) -> str:
 
 def main():
     parser = argparse.ArgumentParser(description="聚表")
-    parser.add_argument("--runs", default="artifacts/runs")
+    parser.add_argument("--runs", nargs="+", default=["artifacts/runs"],
+                        help="一个或多个 run 根目录（可同时给 E 盘旧路径与 C 盘新路径）")
     parser.add_argument("--out", default="doc/tables")
     args = parser.parse_args()
 
-    groups = collect(Path(args.runs))
+    groups = collect(args.runs)
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
 

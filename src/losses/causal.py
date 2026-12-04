@@ -99,6 +99,23 @@ def ips_loss(
     return (click * delta / e).mean()
 
 
+def snips_loss(
+    cvr_logit: torch.Tensor,
+    click: torch.Tensor,
+    conv: torch.Tensor,
+    e: torch.Tensor,
+) -> torch.Tensor:
+    """自归一化 IPS（Hájek 形式）：分母 n → Σ(o/ẽ)。
+
+    估计量 Σ(o·δ/ẽ) / Σ(o/ẽ) 是 L_ideal 的相合估计；权重和在批内归一化，
+    因此对 ẽ 的整体尺度不敏感，这是 IPW 方差较大时的降方差形式
+    （Swaminathan & Joachims, NeurIPS 2015）。与 ips_loss 的差别只有分母。
+    """
+    delta = F.binary_cross_entropy_with_logits(cvr_logit, conv.float(), reduction="none")
+    w = click / e
+    return (w * delta).sum() / w.sum().clamp_min(EPS)
+
+
 def dr_loss(
     cvr_logit: torch.Tensor,
     imp: torch.Tensor,

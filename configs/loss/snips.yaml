@@ -1,0 +1,8 @@
+# 自归一化 IPS（A2）：仅把 ips 的分母 n 换成 Σ(o/ẽ)，其余与 ips.yaml 一致
+name: snips
+alpha: 0.01
+gamma: 0
+orth_lambda: 0
+# 受控实验：logged 倾向也过温度与 τ 截断（null 表示沿用原始 π_β，不做任何处理）
+propensity_T: null
+propensity_tau: null

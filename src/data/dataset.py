@@ -48,12 +48,46 @@ class SplitSource:
         return f"SplitSource(dirs={[str(d) for d in self.dirs]}, uid_filter={self.uid_filter})"
 
 
+_SM64_C1 = 0x9E3779B97F4A7C15
+_SM64_C2 = 0xBF58476D1CE4E5B9
+_SM64_C3 = 0x94D049BB133111EB
+
+
+def _splitmix64(x: np.ndarray) -> np.ndarray:
+    """splitmix64 混淆：把 uid 散到整个 64 位空间（uint64 回绕）。"""
+    x = np.ascontiguousarray(x, dtype=np.uint64)
+    with np.errstate(over="ignore"):
+        x = x + np.uint64(_SM64_C1)
+        x = (x ^ (x >> np.uint64(30))) * np.uint64(_SM64_C2)
+        x = (x ^ (x >> np.uint64(27))) * np.uint64(_SM64_C3)
+        x = x ^ (x >> np.uint64(31))
+    return x
+
+
+def uid_keep_mask(uid, uid_filter) -> np.ndarray:
+    """统一的 uid 行级谓词（numpy bool 数组）。
+
+    - 切分：`uid % mod >= keep_min`（val 重切，14 号 D9a）；
+    - 抽样：`splitmix64(uid) % hash_mod < hash_keep_max`（A1 训练数据抽样）。
+      抽样必须用独立哈希：`uid % 100 < 5` 已经是 val 的切分谓词，直接复用会让
+      「抽样桶」与「val 桶」重合，10% 档会整档落进 val 而空掉。
+    """
+    arr = uid.detach().cpu().numpy() if hasattr(uid, "detach") else np.asarray(uid)
+    arr = arr.astype(np.int64, copy=False)
+    keep = np.ones(arr.shape, dtype=bool)
+    if uid_filter.get("mod"):
+        keep &= (arr % int(uid_filter["mod"])) >= int(uid_filter.get("keep_min", 0))
+    if uid_filter.get("hash_mod"):
+        bucket = (_splitmix64(arr) % np.uint64(int(uid_filter["hash_mod"]))).astype(np.int64)
+        keep &= bucket < int(uid_filter["hash_keep_max"])
+    return keep
+
+
 def _apply_uid_filter(tensors: dict, uid_filter) -> dict:
-    """按 uid % mod >= keep_min 保留行；整批都被切掉时返回 None。"""
+    """按 uid 谓词保留行；整批都被切掉时返回 None。"""
     if not uid_filter:
         return tensors
-    uid = tensors["user_ids"]
-    keep = (uid % int(uid_filter["mod"])) >= int(uid_filter.get("keep_min", 0))
+    keep = torch.from_numpy(uid_keep_mask(tensors["user_ids"], uid_filter))
     if bool(keep.all()):
         return tensors
     if not bool(keep.any()):

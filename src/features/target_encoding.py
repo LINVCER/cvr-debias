@@ -106,7 +106,11 @@ class TargetEncoder:
                     )
                     keep &= fv >= float(sample_filter.get("min", 0.5))
                 if uid_filter:
-                    keep &= (uid % int(uid_filter["mod"])) >= int(uid_filter.get("keep_min", 0))
+                    # 与训练侧读分片共用同一个谓词：切分过滤 + 抽样桶必须逐位一致，
+                    # 否则表统计的行集与训练行集不同，会静默泄漏或漏统计
+                    from src.data.dataset import uid_keep_mask
+
+                    keep &= uid_keep_mask(uid, uid_filter)
                 uid, label = uid[keep], label[keep]
                 fold = uid % n_folds
                 positive = label > 0.5
@@ -226,13 +230,21 @@ def main():
     ap.add_argument("--n-folds", type=int, default=N_FOLDS)
     ap.add_argument("--mod", type=int, default=0, help="给定时启用 uid 过滤：uid %% mod >= keep_min")
     ap.add_argument("--keep-min", type=int, default=0)
+    ap.add_argument("--hash-mod", type=int, default=0,
+                    help="给定时再按 splitmix64(uid) %% hash_mod < hash_keep_max 抽样")
+    ap.add_argument("--hash-keep-max", type=int, default=0)
     ap.add_argument("--label-col", default="click", help="正例列；CVR/插补用 conversion")
     ap.add_argument("--filter-col", default=None,
                     help="给定时只保留该列 >= --filter-min 的行（CVR 传 click）")
     ap.add_argument("--filter-min", type=float, default=1.0)
     args = ap.parse_args()
 
-    uid_filter = {"mod": args.mod, "keep_min": args.keep_min} if args.mod else None
+    uid_filter = None
+    if args.mod or args.hash_mod:
+        uid_filter = {"mod": args.mod, "keep_min": args.keep_min}
+        if args.hash_mod:
+            uid_filter["hash_mod"] = args.hash_mod
+            uid_filter["hash_keep_max"] = args.hash_keep_max
     sample_filter = (
         {"col": args.filter_col, "min": args.filter_min} if args.filter_col else None
     )

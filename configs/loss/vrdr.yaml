@@ -1,4 +1,7 @@
 # 方差正则双重稳健（C2）：**截断 / 自归一化 MRDR**（Farajtabar et al., ICML 2018）
+# 口径说明（2026-11-28）：本文权重形式跟的是 Farajtabar ICML 2018 的 variance-regularized DR；
+# Guo et al., SIGIR 2021（Enhanced Doubly Robust）独立给出同一形式，仅作相关工作引用，
+# 不把两篇混为同一工作，也不声称与原 MRDR 逐式等价。
 # 与校准倾向（C1）联合。三处改造必须与原文口径区分开，论文里不能声称与原 MRDR 等价。
 name: vrdr
 alpha: 0.005
