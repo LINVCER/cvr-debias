@@ -67,16 +67,26 @@ def mean_sd(a: np.ndarray) -> tuple[float, float]:
 
 
 def main() -> None:
+    global BETAS, X
     parser = argparse.ArgumentParser(description="生成图 6：β 扫描三格")
     parser.add_argument("--out-dir", default="doc/202610-选题/figures")
+    parser.add_argument("--betas", default=",".join(BETAS),
+                        help="β 目录名，逗号分隔；加密后用 beta_0,beta_0p5,beta_1,beta_2,beta_4")
+    parser.add_argument("--stem", default="fig6-beta-bias")
     args = parser.parse_args()
+    BETAS = tuple(b.strip() for b in args.betas.split(",") if b.strip())
+    X = np.array([float(b[len("beta_"):].replace("p", ".")) for b in BETAS])
+    ticks = [f"{x:g}" for x in X]
+    xlim = (X.min() - 0.12 * (X.max() - X.min()), X.max() + 0.12 * (X.max() - X.min()))
 
     fig_style.apply()
     out_dir = (PROJECT / args.out_dir).resolve()
 
     data = {}
     for label, model, loss, exps, *_ in CONFIGS:
-        data[label] = {beta: load(beta, exps[beta], model, loss) for beta in BETAS}
+        # 加密的 β（0.5 / 4）沿用 β>0 的 c5_b5 口径
+        default_exp = "c5_b5_mlp" if model == "mlp_cvr" else "c5_b5"
+        data[label] = {beta: load(beta, exps.get(beta, default_exp), model, loss) for beta in BETAS}
 
     print("== 图 6 数据（MSE/|bias| 为三种子均值；var 比为逐种子 var/var(MLP) 均值） ==")
     for label, *_ in CONFIGS:
@@ -113,8 +123,8 @@ def main() -> None:
         (ax_bias, r"$|\mathrm{bias}|$", "(b)"),
     ):
         ax.set_xticks(X)
-        ax.set_xticklabels(["0", "1", "2"])
-        ax.set_xlim(-0.25, 2.25)
+        ax.set_xticklabels(ticks)
+        ax.set_xlim(*xlim)
         ax.set_xlabel(r"偏差强度 $\beta$")
         ax.set_ylabel(ylabel)
         ax.grid(axis="y")
@@ -124,7 +134,7 @@ def main() -> None:
     ax_mse.legend(loc="upper right", frameon=False, handletextpad=0.4, borderaxespad=0.2)
 
     ax_ratio.axhline(1.0, color=fig_style.LIGHT, linestyle=(0, (5, 3)), linewidth=0.9, zorder=1)
-    ax_ratio.text(1.55, 1.012, "无方差代价", fontsize=7.5, color=fig_style.MID, va="bottom")
+    ax_ratio.text(X.max() * 0.78, 1.012, "无方差代价", fontsize=7.5, color=fig_style.MID, va="bottom")
     for label, _, _, _, marker, face, edge in CONFIGS[1:]:
         ratios = np.array([data[label][b]["var"] / data["MLP"][b]["var"] for b in BETAS])
         ratio_mean = ratios.mean(axis=1)
@@ -132,9 +142,10 @@ def main() -> None:
                       markerfacecolor=face, markeredgewidth=0.9, linewidth=1.0,
                       label=label, zorder=3)
     ax_ratio.set_xticks(X)
-    ax_ratio.set_xticklabels(["0", "1", "2"])
-    ax_ratio.set_xlim(-0.25, 2.25)
-    ax_ratio.set_ylim(0.48, 1.13)
+    ax_ratio.set_xticklabels(ticks)
+    ax_ratio.set_xlim(*xlim)
+    lo, hi = ax_ratio.get_ylim()
+    ax_ratio.set_ylim(min(0.48, lo), max(1.13, hi))  # 默认三点时与原图一致；β=4 若更低则放开
     ax_ratio.set_xlabel(r"偏差强度 $\beta$")
     ax_ratio.set_ylabel(r"$\mathrm{var}\,/\,\mathrm{var}(\mathrm{MLP})$")
     ax_ratio.grid(axis="y")
@@ -144,7 +155,7 @@ def main() -> None:
                     columnspacing=1.0, borderaxespad=0.2)
     fig_style.tidy(ax_ratio)
 
-    for path in fig_style.save(fig, out_dir, "fig6-beta-bias"):
+    for path in fig_style.save(fig, out_dir, args.stem):
         print(f"[out] {path}")
 
 
