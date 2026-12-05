@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CVR 纠偏课题 · 现在到哪了、接下来做什么</title>
+<style>
+  .viz-root{
+    color-scheme: light;
+    --surface-1:#fcfcfb; --plane:#f9f9f7;
+    --text-primary:#0b0b0b; --text-secondary:#52514e; --muted:#898781;
+    --grid:#e1e0d9; --baseline:#c3c2b7; --hairline:rgba(11,11,11,0.10);
+    --series-1:#2a78d6; --series-2:#eb6834; --series-3:#1baf7a;
+    --good:#0ca30c; --critical:#d03b3b;
+    --emphasis:#2a78d6; --recessive:#c3c2b7; --soft:rgba(42,120,214,0.06);
+  }
+  @media (prefers-color-scheme: dark){
+    :root:where(:not([data-theme="light"])) .viz-root{
+      color-scheme: dark;
+      --surface-1:#1a1a19; --plane:#0d0d0d;
+      --text-primary:#ffffff; --text-secondary:#c3c2b7; --muted:#898781;
+      --grid:#2c2c2a; --baseline:#383835; --hairline:rgba(255,255,255,0.10);
+      --series-1:#3987e5; --series-2:#d95926; --series-3:#199e70;
+      --emphasis:#3987e5; --recessive:#4a4a47; --soft:rgba(57,135,229,0.10);
+    }
+  }
+  :root[data-theme="dark"] .viz-root{
+    color-scheme: dark;
+    --surface-1:#1a1a19; --plane:#0d0d0d;
+    --text-primary:#ffffff; --text-secondary:#c3c2b7; --muted:#898781;
+    --grid:#2c2c2a; --baseline:#383835; --hairline:rgba(255,255,255,0.10);
+    --series-1:#3987e5; --series-2:#d95926; --series-3:#199e70;
+    --emphasis:#3987e5; --recessive:#4a4a47; --soft:rgba(57,135,229,0.10);
+  }
+
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--plane);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+       color:var(--text-primary);line-height:1.75;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:920px;margin:0 auto;padding:48px 24px 96px}
+  h1{font-size:28px;line-height:1.35;margin:0 0 8px}
+  .sub{color:var(--muted);font-size:14px;margin:0 0 28px}
+  h2{font-size:22px;margin:56px 0 6px}
+  h2 small{font-size:14px;color:var(--muted);font-weight:400;margin-left:8px}
+  h3{font-size:16.5px;margin:28px 0 8px}
+  p{margin:8px 0;font-size:15.5px;color:var(--text-secondary)}
+  p strong,li strong,td strong{color:var(--text-primary)}
+  code{font-size:12.5px;color:var(--muted)}
+
+  .card{background:var(--surface-1);border:1px solid var(--hairline);border-radius:12px;padding:22px 24px;margin:14px 0 22px}
+  .cap{font-size:13px;color:var(--muted);margin:12px 0 0}
+
+  .big{font-size:19px;line-height:1.6;color:var(--text-primary);background:var(--surface-1);
+       border:1px solid var(--hairline);border-left:4px solid var(--series-1);border-radius:12px;padding:20px 24px}
+
+  .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:20px 0}
+  .tile{background:var(--surface-1);border:1px solid var(--hairline);border-radius:12px;padding:16px 18px}
+  .tile .v{font-size:30px;font-weight:600;line-height:1.2}
+  .tile .k{font-size:13.5px;color:var(--text-secondary);margin-top:4px}
+  @media(max-width:640px){.tiles{grid-template-columns:1fr}}
+
+  table{width:100%;border-collapse:collapse;font-size:14.5px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--hairline);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:13px}
+  tbody tr:last-child td{border-bottom:0}
+  td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+
+  .ok{color:var(--good);font-weight:600;white-space:nowrap}
+  .part{color:var(--text-primary);font-weight:600;white-space:nowrap}
+
+  .legend{display:flex;flex-wrap:wrap;gap:18px;margin:0 0 8px;font-size:13px;color:var(--text-secondary)}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+
+  details{margin:10px 0 0}
+  summary{cursor:pointer;color:var(--muted);font-size:13px}
+
+  /* 待办卡片 */
+  .todo{background:var(--surface-1);border:1px solid var(--hairline);border-radius:12px;padding:18px 22px;margin:12px 0}
+  .todo .hd{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .todo .no{font-size:15px;font-weight:700;color:var(--series-1);min-width:22px}
+  .todo .tt{font-size:16.5px;font-weight:600}
+  .tag{font-size:12px;color:var(--text-secondary);border:1px solid var(--hairline);border-radius:999px;padding:1px 9px;white-space:nowrap}
+  .tag.gpu{color:var(--series-2);border-color:var(--series-2)}
+  .todo dl{display:grid;grid-template-columns:76px 1fr;gap:6px 14px;margin:12px 0 0;font-size:14.5px}
+  .todo dt{color:var(--muted);font-size:13.5px}
+  .todo dd{margin:0;color:var(--text-secondary)}
+  .todo ol{margin:0;padding-left:18px} .todo ol li{margin:2px 0}
+  .read{background:var(--soft);border-radius:8px;padding:10px 14px;margin:12px 0 0;font-size:14px;color:var(--text-secondary)}
+  .read b{color:var(--text-primary)}
+
+  .group{font-size:13px;font-weight:700;letter-spacing:.04em;color:var(--muted);margin:30px 0 4px}
+
+  .dict{display:grid;grid-template-columns:132px 1fr;gap:8px 16px;font-size:14.5px}
+  .dict dt{font-weight:600;color:var(--text-primary)}
+  .dict dd{margin:0;color:var(--text-secondary)}
+
+  .tip{position:fixed;pointer-events:none;opacity:0;transition:opacity .09s;z-index:50;
+       background:var(--surface-1);border:1px solid var(--hairline);border-radius:8px;padding:8px 11px;
+       font-size:12.5px;box-shadow:0 6px 24px rgba(0,0,0,.14);font-variant-numeric:tabular-nums}
+  .tip b{display:block;margin-bottom:2px} .tip span{color:var(--text-secondary)}
+
+  svg{display:block;max-width:100%;height:auto;overflow:visible}
+  .ax{font-size:11.5px;fill:var(--muted);font-variant-numeric:tabular-nums}
+  .lbl{font-size:12.5px;fill:var(--text-secondary)}
+</style>
+</head>
+<body>
+<div class="viz-root wrap">
+
+<h1>CVR 纠偏课题：现在到哪了，接下来做什么</h1>
+<p class="sub">2026-12-05 · 数字来自 12 号执行记录、实验归档与训练记录</p>
+
+<div class="big"><strong>一句话：</strong>实验基本做完了。结果是——<strong>纠偏方法在真实数据上没有比普通模型更好</strong>，但我们在人工数据上找到了"什么时候纠偏才划算"的分界线。剩下的主要是<strong>补几个计算口径、画几张图、写论文</strong>，只有一项要用 GPU（约 1.7 小时）。</div>
+
+<div class="tiles">
+  <div class="tile"><div class="v">4 / 6</div><div class="k">任务书技术指标已完成</div></div>
+  <div class="tile"><div class="v">7 项</div><div class="k">必做事项（大多是写和画）</div></div>
+  <div class="tile"><div class="v">约 1.7 小时</div><div class="k">还需要的 GPU 时间</div></div>
+</div>
+
+<!-- ================= 第一部分 ================= -->
+<h2>一、现在到哪了</h2>
+
+<h3>1. 任务书要求的六件事</h3>
+<div class="card">
+<table>
+<thead><tr><th style="width:120px">要求</th><th style="width:72px">状态</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>数据处理</td><td class="ok">✓ 完成</td><td>数据清洗好了，训练 / 验证 / 测试三份数据都分好了</td></tr>
+<tr><td>复现模型</td><td class="ok">✓ 完成</td><td>六个模型都跑通了，结果趋势和原论文一致。还差：一张训练曲线图（数据已有）、一段关于 ESCM² 的说明</td></tr>
+<tr><td>预估性能</td><td class="ok">✓ 完成</td><td>纠偏没带来提升，但任务书允许"提升不明显时给出原因分析"——原因已经分析清楚</td></tr>
+<tr><td>稳定性</td><td class="part">◐ 差一点</td><td>10% 数据和全量数据都跑完了，但<strong>"两者怎么比"的计算公式没写下来</strong>，别人没法复核（见必做 2、3）</td></tr>
+<tr><td>消融与敏感性</td><td class="ok">✓ 完成</td><td>任务书要"1 到 2 个"超参数的敏感性，已做了 1 个，够了</td></tr>
+<tr><td>论文</td><td class="part">◐ 进行中</td><td>第 1–5 章有初稿，第 6 章和查重、排版还没做</td></tr>
+</tbody></table>
+</div>
+
+<h3>2. 主要结果：六个模型分数几乎一样</h3>
+<p>下图每个点是一个模型 5 次实验的平均分，横线是波动范围。<strong>横线互相重叠，就说明分不出高低。</strong>蓝色是事先定好的对比基准。</p>
+<div class="card">
+<div class="legend">
+  <span><i style="background:var(--emphasis)"></i>mmoe（对比基准）</span>
+  <span><i style="background:var(--recessive)"></i>其他模型</span>
+</div>
+<svg id="dots" viewBox="0 0 900 290" role="img" aria-label="六个模型在三项指标上的分数"></svg>
+<p class="cap">图 1　测试集上的三项分数（AUC，越高越好）。三个纠偏模型是 ips、dr、vrdr。统计检验后，没有任何一个与基准有显著差别。</p>
+<details><summary>看具体数字</summary>
+<table>
+<thead><tr><th>模型</th><th class="n">点击预测 CTR</th><th class="n">转化预测 CVR</th><th class="n">两者合起来 CTCVR</th></tr></thead>
+<tbody>
+<tr><td>mlp_cvr</td><td class="n">—</td><td class="n">0.6476</td><td class="n">0.6321</td></tr>
+<tr><td>esmm</td><td class="n">0.6199</td><td class="n">0.6631</td><td class="n">0.6354</td></tr>
+<tr><td>mmoe（基准）</td><td class="n">0.6198</td><td class="n">0.6686</td><td class="n">0.6313</td></tr>
+<tr><td>ips</td><td class="n">0.6166</td><td class="n">0.6514</td><td class="n">0.6280</td></tr>
+<tr><td>dr</td><td class="n">0.6127</td><td class="n">0.6542</td><td class="n">0.6288</td></tr>
+<tr><td>vrdr</td><td class="n">0.6163</td><td class="n">0.6540</td><td class="n">0.6271</td></tr>
+</tbody></table>
+</details>
+</div>
+
+<h3>3. 最有价值的发现：纠偏什么时候才划算</h3>
+<p>真实数据里不知道"偏差有多大"，所以我们造了一批<strong>可以控制偏差大小</strong>的人工数据，偏差从 0（没偏差）调到 2（偏差很强）。</p>
+<p>下图纵轴是"纠偏模型的预测波动 ÷ 普通模型的预测波动"。<strong>高于 1 = 纠偏更不稳，亏了；低于 1 = 纠偏更稳，赚了。</strong></p>
+<div class="card">
+<div class="legend">
+  <span><i style="background:var(--series-1)"></i>IPS</span>
+  <span><i style="background:var(--series-2)"></i>DR</span>
+  <span><i style="background:var(--series-3)"></i>VR-DR</span>
+</div>
+<svg id="ratio" viewBox="0 0 900 320" role="img" aria-label="纠偏模型相对普通模型的波动比随偏差强度的变化"></svg>
+<p class="cap">图 2　没有偏差时，纠偏让波动多了约 6%（亏）；偏差变强后，波动降到普通模型的六成左右（赚）。<strong>分界线在偏差强度 0 和 1 之间。</strong>每个点是 3 次实验的平均。</p>
+</div>
+
+<!-- ================= 第二部分 ================= -->
+<h2>二、接下来做什么</h2>
+<p>按重要程度分三组。每项只写四件事：<strong>做什么、为什么、怎么做、结果怎么看</strong>。灰色小字（如 <code>E0</code>）是之前讨论时的编号，方便对照。</p>
+
+<div class="group">必做 · 不做的话验收或论文会有缺口</div>
+
+<div class="todo">
+<div class="hd"><span class="no">1</span><span class="tt">确认主结果用的是哪一批训练</span><span class="tag">不用 GPU</span><code>P0</code></div>
+<dl>
+<dt>为什么</dt><dd>三个纠偏模型前后训练过三批（<code>b5_full</code>、<code>b5_fix15</code>、<code>b5_te</code>），但记录里只写了"同一批"，没写是哪一批。图 1 的数字全靠它。</dd>
+<dt>怎么做</dt><dd><ol>
+<li>查测试结果文件对应的训练目录</li>
+<li>在 12 号记录和论文表 4 的注里写明是哪一批</li>
+<li>确认这一批是在"截断参数修复"之前还是之后训练的</li>
+</ol></dd>
+</dl>
+<div class="read"><b>结果怎么看：</b>如果是修复之后的批次，一切照旧；如果是修复之前的，要在论文里说明，并考虑用修复后的那批重算测试结果。</div>
+</div>
+
+<div class="todo">
+<div class="hd"><span class="no">2</span><span class="tt">把"10% 和全量怎么比"的公式写下来</span><span class="tag">不用 GPU · 1 小时</span><code>E0</code></div>
+<dl>
+<dt>为什么</dt><dd>稳定性结论里有几个已经算好的数（比如 −0.010），但<strong>怎么算出来的没有写</strong>。别人复核不了，这条验收就不算完成。</dd>
+<dt>怎么做</dt><dd><ol>
+<li>找到当时算这些数的方法，<strong>用它把已有的数重新算一遍</strong>，算得出来就把公式写进 12 号</li>
+<li>写清楚"n=3"去掉的是哪两次实验、为什么去掉</li>
+<li>注意：去掉的是第 1、2 次实验的话，<strong>所有模型都只能用第 0、3、4 次</strong>，不能只给一个模型去掉</li>
+</ol></dd>
+</dl>
+<div class="read"><b>注意：</b>不要现在才从几种公式里"挑一个"——看过数据再挑公式，容易挑出对自己有利的那个。要找回当时实际用的那个。</div>
+</div>
+
+<div class="todo">
+<div class="hd"><span class="no">3</span><span class="tt">给 10% 数据的对比做显著性检验</span><span class="tag">不用 GPU</span><code>E8</code></div>
+<dl>
+<dt>为什么</dt><dd>10% 数据那组目前只有平均分，没有检验"差距是不是随机波动造成的"。只有平均分的对比不算完整的对比实验。</dd>
+<dt>怎么做</dt><dd>用第 2 项写下的公式，对 10% 数据做和主结果一样的检验，5 次实验和 3 次实验两个版本都报。</dd>
+</dl>
+<div class="read"><b>结果怎么看：</b>两组都没差别 → "纠偏的代价跟数据多少无关"；只有 10% 那组有差别 → "数据越少，纠偏越亏"。<br><b>提醒：</b>只用 3 次实验时检验力很弱，"不显著"不能当作"没差别"的证据。</div>
+</div>
+
+<div class="todo">
+<div class="hd"><span class="no">4</span><span class="tt">画训练曲线</span><span class="tag">不用 GPU · 数据已有</span><code>E7</code></div>
+<dl>
+<dt>为什么</dt><dd>任务书明确要求画训练曲线，用来证明"模型正常收敛"。</dd>
+<dt>怎么做</dt><dd>每次训练的逐轮记录（<code>state_history.jsonl</code>）里已经有训练损失和验证分数，直接画：一条训练损失、一条验证分数。</dd>
+</dl>
+<div class="read"><b>结果怎么看：</b>训练损失一直下降、验证分数在第 1 轮最高后回落 → 模型正常收敛，第 1 轮停下是对的。<br>（之前担心要补跑 2 小时，现在发现数据已经有了，不用跑。）</div>
+</div>
+
+<div class="todo">
+<div class="hd"><span class="no">5</span><span class="tt">SNIPS 模型在测试集上跑一遍</span><span class="tag gpu">GPU · 约 1.7 小时</span><code>E1</code></div>
+<dl>
+<dt>为什么</dt><dd>任务书指定要试"自归一化"方法（SNIPS 就是）。它已经训练好了，但只在验证集上测过，还没上测试集，进不了主结果表。</dd>
+<dt>怎么做</dt><dd><ol>
+<li>先在验证集上重跑一遍，确认和之前的结果完全一致（检查流程没出错）</li>
+<li>再在测试集上跑 5 个模型，参数沿用验证集上定好的，不重新调</li>
+</ol></dd>
+</dl>
+<div class="read"><b>结果怎么看：</b>和 IPS 差不多 → 跟整体结论一致；明显更好 → 全文第一个正面结果，要仔细复核；明显更差 → 说明这个方法在本数据上不划算。</div>
+</div>
+
+<div class="todo">
+<div class="hd"><span class="no">6</span><span class="tt">确认两组"噪声实验"是两个不同的实验</span><span class="tag">不用 GPU</span><code>E6</code></div>
+<dl>
+<dt>为什么</dt><dd>有两组实验名字很像，记录里没说它们是不是一回事。没弄清之前，相关的图不能引用。</dd>
+<dt>现有证据</dt><dd><table style="font-size:14px">
+<thead><tr><th></th><th>e_noise 组</th><th>B8 组</th></tr></thead>
+<tbody>
+<tr><td>每组实验数</td><td>9（3 个方法 × 3 次）</td><td>12（4 个方法 × 3 次）</td></tr>
+<tr><td>是否含普通模型</td><td>否</td><td>是</td></tr>
+<tr><td>启动批次</td><td><code>e_noise_batch</code></td><td><code>c5_b8_serial</code></td></tr>
+</tbody></table></dd>
+<dt>怎么做</dt><dd>找到两组的启动命令，确认后写进记录。顺便补上 12 号目录里漏掉的 E78、E79 两行。</dd>
+</dl>
+<div class="read"><b>结果怎么看：</b>证据已经很明显是两个独立实验，这一步只是正式确认。</div>
+</div>
+
+<div class="todo">
+<div class="hd"><span class="no">7</span><span class="tt">画图 6：偏差强度和纠偏收益的关系</span><span class="tag">不用 GPU · 数据已有</span><code>E4</code></div>
+<dl>
+<dt>为什么</dt><dd>这是论文最核心的一张图，就是上面图 2 的完整版。</dd>
+<dt>怎么画</dt><dd>上面两格画原始误差和偏差，下面一格画"波动比"（像图 2 那样），加一条等于 1 的参考线。</dd>
+</dl>
+<div class="read"><b>不要画 AUC：</b>人工数据在偏差强度 = 1 时，<strong>所有模型（包括不纠偏的）</strong>分数都会冒高。那是数据本身的特点，不是纠偏的效果，画上去会被误解。在论文里用一段文字说明即可。</div>
+</div>
+
+<div class="group">建议做 · 让论文更扎实</div>
+
+<div class="todo">
+<div class="hd"><span class="no">8</span><span class="tt">在全量数据上复核"6 个字段就够用"</span><span class="tag">不用 GPU · 约半天</span><code>E2</code></div>
+<dl>
+<dt>为什么</dt><dd>之前发现：加到第 6 个特征字段后，再加也不涨分。但这是在 10% 数据上发现的，全量上还没验证。</dd>
+<dt>怎么做</dt><dd>在全量数据上，分别算 5 个、6 个、22 个字段组合的分数。现在只有 6 个字段的统计表，另外 16 个要补建，所以要半天。</dd>
+</dl>
+<div class="read"><b>结果怎么看：</b>6 个和 22 个差不到 0.002 → 结论成立；差得更多 → 改成"在 10% 数据上成立"。<br><b>注意说法：</b>这只能说明"wide 那部分只用 6 个字段就够"，<strong>不能说"模型只需要 6 个特征"</strong>——模型主体用的还是全部 23 个字段。</div>
+</div>
+
+<div class="todo">
+<div class="hd"><span class="no">9</span><span class="tt">画图 9：数据最多能分辨多小的差异</span><span class="tag">不用 GPU · 约 1 小时</span><code>E5</code></div>
+<dl>
+<dt>为什么</dt><dd>主结果是"没差别"。这张图回答"是真没差别，还是数据太少看不出来"——按商品类别分组，看每组能分辨的最小差异。</dd>
+<dt>怎么做</dt><dd>把类别信息接回预测结果，<strong>接完先检查整体分数和原来是否完全一致</strong>（之前在这一步出过错），一致了再分组计算。</dd>
+</dl>
+<div class="read"><b>结果怎么看：</b>样本越少的组，能分辨的差异越大，应该大致成反比关系。</div>
+</div>
+
+<div class="group">可选 · 有空再做</div>
+
+<div class="todo">
+<div class="hd"><span class="no">10</span><span class="tt">第二个超参数的敏感性（gamma）</span><span class="tag gpu">GPU · 约 3–4 小时</span><code>E3</code></div>
+<dl>
+<dt>为什么可选</dt><dd>任务书要 1 到 2 个，已经有 1 个了。gamma 现在的取值 0.20 是算出来的单点，画条曲线能让论文更完整，但不是必须。</dd>
+</dl>
+</div>
+
+<!-- ================= 顺序 ================= -->
+<h2>三、建议顺序</h2>
+<div class="card">
+<table>
+<thead><tr><th style="width:110px">时间</th><th>做什么</th></tr></thead>
+<tbody>
+<tr><td><strong>今天</strong></td><td>第 1 项（确认是哪一批）→ 第 2 项（写公式）。这两项不用机器，但后面好几项都等着它们</td></tr>
+<tr><td><strong>今晚</strong></td><td>第 5 项（SNIPS 上测试集），让 GPU 跑着</td></tr>
+<tr><td><strong>明天</strong></td><td>第 3、4、6、7 项（检验、画图、核对）</td></tr>
+<tr><td><strong>之后</strong></td><td>第 8、9 项；有空做第 10 项；然后专心写论文</td></tr>
+</tbody></table>
+<p style="margin-top:12px">做完这些，<strong>实验部分就全部结束了</strong>。剩下的是：写第 6 章、把第 1–5 章按测试集结果统一、压缩到 1.8–2.5 万字、查重排版。</p>
+</div>
+
+<!-- ================= 词典 ================= -->
+<h2>附：术语小词典</h2>
+<div class="card">
+<dl class="dict">
+<dt>AUC</dt><dd>排序准确度。0.5 等于瞎猜，1 是完美。本课题的分数在 0.62–0.67 之间。</dd>
+<dt>基准 mmoe</dt><dd>事先定好的对比对象。所有纠偏模型都和它比，不是事后挑最弱的来比。</dd>
+<dt>纠偏模型</dt><dd>ips、dr、vrdr、snips。它们给不同样本加不同权重，想抵消"只看得到点击后数据"造成的偏差。</dd>
+<dt>显著</dt><dd>差距大到不太可能是随机波动造成的。"不显著"只表示没检测到差距，不等于证明没差距。</dd>
+<dt>偏差强度 β</dt><dd>人工数据里的偏差大小。0 = 完全没偏差，数字越大偏差越强。</dd>
+<dt>波动比</dt><dd>纠偏模型的预测波动 ÷ 普通模型的预测波动。小于 1 说明纠偏让预测更稳。</dd>
+<dt>n=5 / n=3</dt><dd>用几次实验（随机种子）的结果。n=3 是去掉了两次训练失败的实验后剩下的。</dd>
+<dt>DoD</dt><dd>"差距的差距"：先算 10% 数据下纠偏和基准差多少，再算全量下差多少，两个相减，看差距会不会随数据量变化。</dd>
+<dt>测试集 / 验证集</dt><dd>验证集用来调参数和决定何时停止训练；测试集只在最后用一次，用来报告成绩。</dd>
+</dl>
+</div>
+
+</div>
+
+<div class="tip" id="tip" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  const NS="http://www.w3.org/2000/svg", tip=document.getElementById("tip");
+  const el=(n,a={})=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);return e;};
+  function hook(node,html){
+    const show=ev=>{tip.innerHTML=html;tip.style.opacity=1;const r=tip.getBoundingClientRect();
+      let x=ev.clientX+14,y=ev.clientY-r.height-10;if(x+r.width>innerWidth-8)x=ev.clientX-r.width-14;if(y<8)y=ev.clientY+16;
+      tip.style.left=x+"px";tip.style.top=y+"px";};
+    node.addEventListener("pointerenter",show);node.addEventListener("pointermove",show);
+    node.addEventListener("pointerleave",()=>tip.style.opacity=0);node.setAttribute("tabindex","0");
+    node.addEventListener("focus",()=>{const b=node.getBoundingClientRect();show({clientX:b.left+b.width/2,clientY:b.top});});
+    node.addEventListener("blur",()=>tip.style.opacity=0);
+  }
+
+  /* 图 1 */
+  (function(){
+    const svg=document.getElementById("dots");
+    const rows=[
+      {k:"mlp_cvr",ctr:null,cvr:[0.6476,0.0108],ctcvr:[0.6321,0.0080]},
+      {k:"esmm",ctr:[0.6199,0.0017],cvr:[0.6631,0.0115],ctcvr:[0.6354,0.0093]},
+      {k:"mmoe",ctr:[0.6198,0.0025],cvr:[0.6686,0.0068],ctcvr:[0.6313,0.0042]},
+      {k:"ips",ctr:[0.6166,0.0038],cvr:[0.6514,0.0112],ctcvr:[0.6280,0.0086]},
+      {k:"dr",ctr:[0.6127,0.0058],cvr:[0.6542,0.0072],ctcvr:[0.6288,0.0073]},
+      {k:"vrdr",ctr:[0.6163,0.0037],cvr:[0.6540,0.0070],ctcvr:[0.6271,0.0057]}];
+    const facets=[{key:"ctr",name:"点击预测 CTR",lo:0.605,hi:0.627},
+                  {key:"cvr",name:"转化预测 CVR",lo:0.632,hi:0.682},
+                  {key:"ctcvr",name:"合起来 CTCVR",lo:0.618,hi:0.646}];
+    const padL=74,padT=34,fw=240,gap=36,ph=190;
+    const ry=i=>padT+18+i*((ph-30)/5);
+    rows.forEach((r,i)=>{const t=el("text",{x:padL-12,y:ry(i)+4,"text-anchor":"end",class:"lbl"});t.textContent=r.k;svg.appendChild(t);});
+    facets.forEach((f,fi)=>{
+      const x0=padL+fi*(fw+gap), sc=v=>x0+(v-f.lo)/(f.hi-f.lo)*fw;
+      const tt=el("text",{x:x0,y:padT-12});tt.setAttribute("style","font-size:13px;fill:var(--text-primary)");tt.textContent=f.name;svg.appendChild(tt);
+      for(let g=0;g<=2;g++){const v=f.lo+(f.hi-f.lo)*g/2;
+        svg.appendChild(el("line",{x1:sc(v),y1:padT,x2:sc(v),y2:padT+ph,stroke:"var(--grid)","stroke-width":1}));
+        const tx=el("text",{x:sc(v),y:padT+ph+17,"text-anchor":"middle",class:"ax"});tx.textContent=v.toFixed(3);svg.appendChild(tx);}
+      svg.appendChild(el("line",{x1:x0,y1:padT+ph,x2:x0+fw,y2:padT+ph,stroke:"var(--baseline)","stroke-width":1}));
+      rows.forEach((r,i)=>{
+        const d=r[f.key],y=ry(i);
+        if(!d){const na=el("text",{x:sc(f.lo)+4,y:y+4,class:"ax"});na.textContent="不适用";svg.appendChild(na);return;}
+        const on=r.k==="mmoe",col=on?"var(--emphasis)":"var(--recessive)",g=el("g");
+        g.appendChild(el("line",{x1:sc(d[0]-d[1]),y1:y,x2:sc(d[0]+d[1]),y2:y,stroke:col,"stroke-width":2,"stroke-linecap":"round"}));
+        g.appendChild(el("circle",{cx:sc(d[0]),cy:y,r:5.5,fill:"var(--surface-1)"}));
+        g.appendChild(el("circle",{cx:sc(d[0]),cy:y,r:4.5,fill:col}));
+        const hit=el("rect",{x:sc(d[0]-d[1])-10,y:y-11,width:sc(d[0]+d[1])-sc(d[0]-d[1])+20,height:22,fill:"transparent"});
+        g.appendChild(hit);hook(hit,`<b>${r.k} · ${f.name}</b><span>平均 ${d[0].toFixed(4)}，波动 ±${d[1].toFixed(4)}</span>`);
+        svg.appendChild(g);
+      });
+    });
+  })();
+
+  /* 图 2 */
+  (function(){
+    const svg=document.getElementById("ratio");
+    const S=[{n:"IPS",c:"var(--series-1)",v:[1.064,0.670,0.619]},
+             {n:"DR",c:"var(--series-2)",v:[1.069,0.905,0.608]},
+             {n:"VR-DR",c:"var(--series-3)",v:[1.065,0.647,0.603]}];
+    const padL=70,padT=24,W=680,H=230,lo=0.55,hi=1.12;
+    const sx=i=>padL+i*(W/2), sy=v=>padT+(hi-v)/(hi-lo)*H;
+    /* 亏/赚 区域底色 */
+    svg.appendChild(el("rect",{x:padL,y:sy(hi),width:W,height:sy(1)-sy(hi),fill:"var(--series-2)","fill-opacity":0.05}));
+    svg.appendChild(el("rect",{x:padL,y:sy(1),width:W,height:sy(lo)-sy(1),fill:"var(--series-3)","fill-opacity":0.05}));
+    [0.6,0.7,0.8,0.9,1.0,1.1].forEach(v=>{const one=Math.abs(v-1)<1e-9;
+      svg.appendChild(el("line",{x1:padL,y1:sy(v),x2:padL+W,y2:sy(v),stroke:one?"var(--baseline)":"var(--grid)","stroke-width":one?2:1}));
+      const t=el("text",{x:padL-10,y:sy(v)+4,"text-anchor":"end",class:"ax"});t.textContent=v.toFixed(1);svg.appendChild(t);});
+    const up=el("text",{x:padL+W-8,y:sy(1)-10,"text-anchor":"end",class:"lbl"});up.textContent="高于 1：纠偏亏了";svg.appendChild(up);
+    const dn=el("text",{x:padL+W-8,y:sy(1)+20,"text-anchor":"end",class:"lbl"});dn.textContent="低于 1：纠偏赚了";svg.appendChild(dn);
+    ["0（没偏差）","1","2（偏差强）"].forEach((b,i)=>{const t=el("text",{x:sx(i),y:padT+H+22,"text-anchor":"middle",class:"ax"});t.textContent="偏差强度 "+b;svg.appendChild(t);});
+    S.forEach(s=>{
+      svg.appendChild(el("polyline",{points:s.v.map((v,i)=>`${sx(i)},${sy(v)}`).join(" "),fill:"none",stroke:s.c,"stroke-width":2,"stroke-linejoin":"round"}));
+      s.v.forEach((v,i)=>{const g=el("g");
+        g.appendChild(el("circle",{cx:sx(i),cy:sy(v),r:6.5,fill:"var(--surface-1)"}));
+        g.appendChild(el("circle",{cx:sx(i),cy:sy(v),r:4.5,fill:s.c}));
+        const hit=el("circle",{cx:sx(i),cy:sy(v),r:15,fill:"transparent"});g.appendChild(hit);
+        hook(hit,`<b>${s.n} · 偏差强度 ${i}</b><span>波动比 ${v.toFixed(3)}（${v>1?"多":"少"}了 ${Math.abs((v-1)*100).toFixed(1)}%）</span>`);
+        svg.appendChild(g);});
+    });
+    /* 端点标签：按高度排序后保持 15px 最小间距，避免重叠 */
+    const ends=S.map(s=>({s,y:sy(s.v[2])})).sort((a,b)=>a.y-b.y);
+    for(let i=1;i<ends.length;i++) if(ends[i].y-ends[i-1].y<15) ends[i].y=ends[i-1].y+15;
+    ends.forEach(e=>{const lab=el("text",{x:sx(2)+12,y:e.y+4});
+      lab.setAttribute("style",`font-size:12px;fill:${e.s.c}`);lab.textContent=e.s.n;svg.appendChild(lab);});
+  })();
+})();
+</script>
+</body>
+</html>
