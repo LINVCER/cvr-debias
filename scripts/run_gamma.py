@@ -8,7 +8,7 @@
 - 指标看 val（超参数敏感性属于调参，不动 test）：CVR/CTR/CTCVR AUC、PCOC、末轮 imp_share。
 判读：各 gamma 的 CVR AUC 均值差都在种子 sd 以内 → 「对 gamma 不敏感，0.20 不是挑出来的」。
 
-产物：C:/BISHE_artifacts/runs/b_gamma/g<值>/b5_full/uc_escm_vrdr/seed<k>/
+产物：<artifacts-root，默认 C:/BISHE_artifacts>/runs/b_gamma/g<值>/b5_full/uc_escm_vrdr/seed<k>/
 用法：
     python scripts/run_gamma.py --dry-run
     python scripts/run_gamma.py                     # 训练（严格串行，已有 metrics.json 的跳过）
@@ -37,8 +37,10 @@ REF_GAMMA = 0.20
 SEEDS = (0, 1, 2)
 BS, EPOCHS, PATIENCE, MIN_DELTA = 1024, 8, 2, 1e-4
 DATA, EXP, TE = "aliccp_p10", "b5_full", "artifacts/te/aliccp_p10_f6.npz"
-RUN_BASE = "C:/BISHE_artifacts/runs/b_gamma"
-CKPT_BASE = "C:/BISHE_artifacts/models/b_gamma"
+# 产物根目录：默认 C:/BISHE_artifacts，可用 --artifacts-root 或环境变量 BISHE_ARTIFACTS 改
+ARTIFACTS = os.environ.get("BISHE_ARTIFACTS", "C:/BISHE_artifacts")
+RUN_BASE = f"{ARTIFACTS}/runs/b_gamma"
+CKPT_BASE = f"{ARTIFACTS}/models/b_gamma"
 VAL_PATHS = (("CVR AUC", "cvr_click_space.auc"), ("CTR AUC", "ctr_exposure.auc"),
              ("CTCVR AUC", "ctcvr_exposure.auc"), ("PCOC", "cvr_click_space.pcoc"))
 
@@ -183,15 +185,21 @@ def report(args) -> int:
 
 
 def main() -> int:
+    global ARTIFACTS, RUN_BASE, CKPT_BASE
     ap = argparse.ArgumentParser(description="VR-DR gamma 敏感性：训练 / 报告")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--report", action="store_true")
     ap.add_argument("--gammas", default=",".join(f"{g:g}" for g in GAMMAS))
     ap.add_argument("--seeds", default=",".join(map(str, SEEDS)))
     ap.add_argument("--ref-roots", nargs="+",
-                    default=["C:/BISHE_artifacts/runs/b_a1_p10/b5_full/uc_escm_vrdr"])
+                    default=None, help="gamma=0.2 参照目录，默认 <artifacts-root>/runs/b_a1_p10/b5_full/uc_escm_vrdr")
+    ap.add_argument("--artifacts-root", default=ARTIFACTS, help="产物根目录（替代写死的 C:/BISHE_artifacts）")
     ap.add_argument("--out", default="doc/202610-选题/实验归档/gamma敏感性.md")
     args = ap.parse_args()
+    ARTIFACTS = args.artifacts_root.rstrip("/\\")
+    RUN_BASE, CKPT_BASE = f"{ARTIFACTS}/runs/b_gamma", f"{ARTIFACTS}/models/b_gamma"
+    if args.ref_roots is None:
+        args.ref_roots = [f"{ARTIFACTS}/runs/b_a1_p10/b5_full/uc_escm_vrdr"]
     args.gammas = [float(x) for x in args.gammas.split(",") if x.strip()]
     args.seeds = [int(x) for x in args.seeds.split(",") if x.strip()]
     return report(args) if args.report else train(args)

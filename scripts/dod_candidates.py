@@ -11,6 +11,11 @@ E77 写于 10% 档 test 前向之前，预测 CTR DoD ≈ −0.010、CVR DoD ≈
   F5 相对 gap（gap / 基线均值），基线 mmoe
 符号：DoD<0 表示 10% 档上变体比基线落后得更多（「差值随规模缩小而扩大」）。
 
+正式口径（2026-12-10 写定）：当时的计算记录找不到，**不从候选里挑一个凑原数**。
+论文改用 F3（每个变体单独与 mmoe 基线比、绝对差、test、n=5）重新算，替换旧数；
+12 号记一笔「E77 原始 DoD 公式无法复原，已按 F3 重算」。若之后找到原始记录，以原始记录为准。
+输出最前面单列「正式口径」表，候选全表保留在后面只作溯源。
+
 n=3 口径：所有配置统一只用 seed 0/3/4（A1 §6：10% 档只有 MMoE seed1/2 触发坍缩判据；
 不能只给 MMoE 去种子，否则配对不再是同一批种子）。
 
@@ -90,8 +95,8 @@ def main() -> int:
              f"- 生成时间：{dt.datetime.now():%Y-%m-%d %H:%M}",
              "- 目标：E77 预测 CTR DoD ≈ −0.010；CVR DoD ≈ 0（|DoD| 不超过逐种子 sd）",
              f"- n=3 口径：所有配置统一 seed {list(N3_SEEDS)}",
-             "- **只列候选，不挑**：E77 写在 test 之前，应优先在 val 行里找能复现的写法，"
-             "再找当时的计算记录确认；找到后把公式原文写进 12 号。", ""]
+             "- **论文取数只用下方「正式口径」表（F3，2026-12-10 写定）**；候选全表只作溯源，"
+             "不从中挑一个凑 E77 的原数。", ""]
 
     # 各档种子覆盖，先确认数据齐
     lines += ["## 种子覆盖", "", "| 口径 | 档 | 配置 | 种子 |", "| --- | --- | --- | --- |"]
@@ -100,6 +105,26 @@ def main() -> int:
             for key in list(VARIANTS) + list(BASES.values()):
                 lines.append(f"| {split} | {tier} | {key} | {st.seeds(key)} |")
     lines.append("")
+
+    # 正式口径：F3（单变体 vs mmoe、绝对差），优先 test，没有 test 时退回 val 并注明
+    split_f = "test" if "test" in tiers else "val"
+    s10, s100 = tiers[split_f]
+    lines += [f"## 正式口径：F3（单变体 − mmoe，绝对差，{split_f}，n=5）", "",
+              "> 2026-12-10 写定。E77 原始公式无法复原，论文用本表替换旧 DoD 数值。", "",
+              "| 指标 | 变体 | gap(10%) | gap(100%) | DoD | 逐种子 sd |",
+              "| --- | --- | ---: | ---: | ---: | ---: |"]
+    for metric, path in PATHS.items():
+        for v in VARIANTS:
+            g10 = gaps(s10, [v], BASES["mmoe"], path, None)
+            g100 = gaps(s100, [v], BASES["mmoe"], path, None)
+            if not g10 or not g100:
+                lines.append(f"| {metric} | {v} | — | — | 缺数据 | — |")
+                continue
+            m10, m100 = float(np.mean(list(g10.values()))), float(np.mean(list(g100.values())))
+            per = [g10[s] - g100[s] for s in sorted(set(g10) & set(g100))]
+            sd = float(np.std(per, ddof=1)) if len(per) > 1 else float("nan")
+            lines.append(f"| {metric} | {v} | {fmt(m10, 5)} | {fmt(m100, 5)} | **{fmt(m10 - m100, 5)}** | {fmt(sd, 5)} |")
+    lines += ["", "## 候选全表（只作溯源，不用于论文取数）", ""]
 
     hits = []
     for metric, path in PATHS.items():

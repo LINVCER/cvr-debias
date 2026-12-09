@@ -90,9 +90,16 @@ def series(hist: list, field: str) -> dict:
 
 
 def best_epoch(hist: list, run_dir: Path):
+    """早停选中的轮次：train.py 写在 metrics.json 的 early_stop.best_epoch；
+    旧产物回退到 state.json 或 state_history 末行。都没有返回 None。"""
+    import json
+    mj = run_dir / "metrics.json"
+    if mj.exists():
+        v = (json.loads(mj.read_text(encoding="utf-8")).get("early_stop") or {}).get("best_epoch")
+        if v is not None:
+            return int(v)
     st = run_dir / "state.json"
     if st.exists():
-        import json
         v = json.loads(st.read_text(encoding="utf-8")).get("best_epoch")
         if v is not None:
             return int(v)

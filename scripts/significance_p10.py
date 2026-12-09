@@ -4,6 +4,11 @@
 同时给 Bonferroni(9) / Holm(9) / Holm(3 CVR) 三种校正，并给 MDD80。
 基线默认 mmoe/esmm（事前锚点，E62）；另附 esmm/esmm 作次要参照（不进校正族）。
 
+报告口径（2026-12-10 写定）：
+- **主结论只看「基线 mmoe/esmm、n=5」**：mmoe 是事前锚点，n=5 不按结果剔种子；
+- n=3（剔除坍缩种子）与 esmm 基线只作**敏感性分析**，照列但不改主结论；
+- 三种口径结论不一致时，论文写「10% 档结论随口径变化，不作为方法优劣的证据」。
+
 n=3 = 所有配置统一 seed 0/3/4（E77 报告规则；A1 §6 只有 MMoE seed1/2 坍缩）。
 提醒：n=3 时 t 分布自由度只有 2，检验力很弱，「不显著」不能当「无差别」的证据，
 报告里一律同时给 MDD80。
@@ -115,17 +120,21 @@ def main() -> int:
         lines.append(f"| {key} | {store.seeds(key)} |")
     lines.append("")
 
-    lines += ["## 主检验：基线 mmoe/esmm（事前锚点）", ""]
-    lines += table(family(store, "mmoe/esmm"), "n=5")
-    lines += table(family(store, "mmoe/esmm", N3_SEEDS), "n=3（seed 0/3/4）")
-    lines += ["## 次要参照：基线 esmm/esmm（不进校正族，只作对照）", "",
+    lines += ["## 主结论：基线 mmoe/esmm（事前锚点）、n=5", ""]
+    lines += table(family(store, "mmoe/esmm"), "主结论 n=5")
+    lines += ["## 敏感性 1：基线 mmoe/esmm、n=3（剔除坍缩种子，不作主结论）", "",
+              "> 坍缩判据：CVR AUC ≤ 0.569（A1 §6）。种子是看过结果后才剔的，只作敏感性。", ""]
+    lines += table(family(store, "mmoe/esmm", N3_SEEDS), "敏感性 n=3（seed 0/3/4）")
+    lines += ["## 敏感性 2：基线 esmm/esmm（不进校正族，只作对照）", "",
               "> 10% 档 MMoE seed1/2 坍缩，n=5 下 mmoe 基线被拉低；esmm 无坍缩，可看变体相对一个稳定基线的差。", ""]
-    lines += table(family(store, "esmm/esmm"), "n=5")
-    lines += table(family(store, "esmm/esmm", N3_SEEDS), "n=3（seed 0/3/4）")
-    lines += ["## 判读规则（事前写定）", "",
+    lines += table(family(store, "esmm/esmm"), "敏感性 n=5")
+    lines += table(family(store, "esmm/esmm", N3_SEEDS), "敏感性 n=3（seed 0/3/4）")
+    lines += ["## 判读规则（2026-12-10 写定）", "",
+              "- 主结论只取「mmoe 基线、n=5」那一张表；敏感性表不能把主结论从「未检出」改成「显著」；",
+              "- 主结论与敏感性不一致 → 写「10% 档结论随口径变化，不作为方法优劣的证据」，三张表都列；",
               "- 两档（10% 与 100%）都无差别 → 「纠偏代价与数据量无关」；",
               "- 仅 10% 档有差别 → 「数据越少纠偏越亏」，并标明 n=5 还是 n=3 成立（E77：只在一处成立的属弱一档结论）；",
-              "- n=5 与 n=3 结论不一致时，两个都报，不择优。", ""]
+              "- 不择优：不得事后改用 n=3 或 esmm 基线作主口径。", ""]
 
     report = "\n".join(lines)
     print(report)
