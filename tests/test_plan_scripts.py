@@ -254,6 +254,72 @@ def test_beta_crossings_and_anchor():
     assert ba.inverse_interp(xs, [0.1, 0.2, 0.3, 0.5, 0.7], 0.9)[0] is None       # 越界不外推
 
 
+def _precheck_env(tmp_path, monkeypatch, train_stats=None, missing=()):
+    """临时 seed0_10p：两个新 β 的 train/val/test + manifest（按真实结构写 splits.train）。"""
+    import beta_anchor as ba
+
+    labels = tmp_path / "outputs" / "semisynth" / "seed0_10p"
+    labels.mkdir(parents=True)
+    for b in ba.NEW_BETAS:
+        d = labels / b
+        d.mkdir()
+        for split in ("train", "val", "test"):
+            if (b, split) not in missing:
+                (d / f"{split}.parquet").write_bytes(b"")
+    stats = {"0.5": {"mean_propensity": 0.04}, "4": {"mean_propensity": 0.04}} \
+        if train_stats is None else train_stats
+    detail = {k: {"splits": {"train": v}} for k, v in stats.items()}
+    (labels / "manifest.json").write_text(
+        json.dumps({"beta_detail": detail}), encoding="utf-8")
+    monkeypatch.setattr(ba, "ROOT", tmp_path)
+    monkeypatch.setattr(ba, "LABELS", labels)
+    monkeypatch.setattr(ba, "RUNS", tmp_path / "artifacts" / "runs" / "c5")
+    return ba
+
+
+def test_precheck_flags_missing_split(tmp_path, monkeypatch, capsys):
+    ba = _precheck_env(tmp_path, monkeypatch, missing={("beta_4", "val")})
+    assert ba.precheck(None) == 1
+    out = capsys.readouterr().out
+    miss = (ba.LABELS / "beta_4" / "val.parquet").relative_to(ba.ROOT)
+    assert f"[缺] {miss}" in out
+    assert "[停止] 1 项不满足" in out
+
+
+def test_precheck_flags_click_rate_drift(tmp_path, monkeypatch, capsys):
+    ba = _precheck_env(
+        tmp_path, monkeypatch,
+        train_stats={"0.5": {"mean_propensity": 0.043}, "4": {"mean_propensity": 0.04}},
+    )
+    assert ba.precheck(None) == 1
+    out = capsys.readouterr().out
+    assert "[偏] β=0.5 train click_rate=4.3000%" in out
+    assert "[OK] β=4 train click_rate=4.0000%" in out
+    assert "[停止] 1 项不满足" in out
+
+
+def test_precheck_passes_with_train_mean_propensity_at_target(tmp_path, monkeypatch, capsys):
+    ba = _precheck_env(tmp_path, monkeypatch)
+    assert ba.precheck(None) == 0
+    out = capsys.readouterr().out
+    assert out.count("[有]") == 6
+    assert "[OK] β=0.5 train click_rate=4.0000%" in out
+    assert "[OK] β=4 train click_rate=4.0000%" in out
+    assert "数据齐全" in out
+
+
+def test_precheck_falls_back_to_train_clicks_over_rows(tmp_path, monkeypatch, capsys):
+    ba = _precheck_env(
+        tmp_path, monkeypatch,
+        train_stats={"0.5": {"clicks": 160962, "n_rows": 4018471},
+                     "4": {"mean_propensity": 0.04}},
+    )
+    assert ba.precheck(None) == 0
+    out = capsys.readouterr().out
+    assert "[OK] β=0.5 train click_rate=4.0056%" in out
+    assert "数据齐全" in out
+
+
 def test_fig6_renders_five_betas(tmp_path, monkeypatch):
     import make_fig6_beta as f6
     for beta, exps in (("beta_0", ("c5_b0_fixed", "c5_b0_fixed_mlp")), ("beta_0p5", ("c5_b5", "c5_b5_mlp")),

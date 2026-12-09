@@ -73,14 +73,20 @@ def precheck(_args) -> int:
             bad += not ok
             print(f"{'[有]' if ok else '[缺]'} {p.relative_to(ROOT)}")
         rec = detail.get(f"{beta_value(b):g}") or {}
-        rate = rec.get("click_rate")
+        tr = (rec.get("splits") or {}).get("train") or {}
+        rate = tr.get("mean_propensity")
         if rate is None:
-            print(f"[缺] manifest 里没有 β={beta_value(b):g} 的 click_rate")
+            clicks, rows = tr.get("clicks"), tr.get("n_rows")
+            if clicks is not None and rows:
+                rate = float(clicks) / float(rows)
+        if rate is None:
+            print(f"[缺] manifest 里没有 β={beta_value(b):g} 的 splits.train.mean_propensity"
+                  "（且无 train clicks/n_rows）")
             bad += 1
         else:
             ok = abs(float(rate) - TARGET_CTR) < CTR_TOL
             bad += not ok
-            print(f"{'[OK]' if ok else '[偏]'} β={beta_value(b):g} click_rate={float(rate):.4%}（目标 4%）")
+            print(f"{'[OK]' if ok else '[偏]'} β={beta_value(b):g} train click_rate={float(rate):.4%}（目标 4%）")
         existing = sorted(p.parent.parent.name for p in (RUNS / b).glob("c5_b5*/*/seed*/metrics.json")) \
             if (RUNS / b).exists() else []
         print(f"     已有训练产物 {len(existing)} 个")
