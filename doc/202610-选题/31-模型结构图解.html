@@ -1,0 +1,976 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>模型结构图解 · CVR 纠偏多任务模型</title>
+<style>
+  :root {
+    --bg: #f7f6f2;
+    --paper: #ffffff;
+    --ink: #1f2328;
+    --ink-2: #4a5160;
+    --ink-3: #7b8394;
+    --line: #e4e2da;
+    --line-2: #d3d0c6;
+    --ctr: #2f6fb3;      /* CTR / 倾向 */
+    --ctr-bg: #e8f0fa;
+    --cvr: #c2572b;      /* CVR / 转化 */
+    --cvr-bg: #fbece4;
+    --shr: #6b5ca5;      /* 共享 */
+    --shr-bg: #eeebf7;
+    --imp: #2c8a63;      /* 插补 */
+    --imp-bg: #e5f4ec;
+    --wide: #a07a12;     /* 目标编码 wide */
+    --wide-bg: #faf2dc;
+    --neu-bg: #f1f0eb;
+    --radius: 14px;
+    --mono: "JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15.5px/1.75 "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Source Han Sans SC", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); max-width: 1320px; margin: 0 auto; }
+  nav.toc {
+    position: sticky; top: 0; height: 100vh; overflow: auto; padding: 40px 18px 40px 28px;
+    border-right: 1px solid var(--line);
+  }
+  nav.toc .brand { font-weight: 700; font-size: 15px; letter-spacing: .02em; margin-bottom: 4px; }
+  nav.toc .sub { color: var(--ink-3); font-size: 12.5px; margin-bottom: 22px; }
+  nav.toc a {
+    display: block; color: var(--ink-2); text-decoration: none; font-size: 13.5px;
+    padding: 6px 10px; border-radius: 8px; margin: 1px 0;
+  }
+  nav.toc a:hover { background: var(--neu-bg); color: var(--ink); }
+  nav.toc a .n { display: inline-block; width: 22px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  main { padding: 48px 56px 120px; min-width: 0; }
+  header.hero { margin-bottom: 40px; }
+  .eyebrow { font-size: 12.5px; letter-spacing: .14em; color: var(--ink-3); text-transform: uppercase; }
+  h1 { font-size: 34px; line-height: 1.25; margin: 10px 0 14px; letter-spacing: -.01em; }
+  .lede { font-size: 16.5px; color: var(--ink-2); max-width: 820px; margin: 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+  .chip { font-size: 12.5px; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--ink-2); background: var(--paper); }
+  .chip i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: 0; }
+
+  section { margin-top: 64px; scroll-margin-top: 24px; }
+  h2 { font-size: 24px; margin: 0 0 6px; letter-spacing: -.005em; display: flex; align-items: baseline; gap: 12px; }
+  h2 .num { font-size: 14px; color: var(--ink-3); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .h2-sub { color: var(--ink-3); margin: 0 0 22px; font-size: 14.5px; }
+  h3 { font-size: 17px; margin: 28px 0 10px; }
+  p { margin: 10px 0; }
+  code, .mono { font-family: var(--mono); font-size: .88em; }
+  code { background: var(--neu-bg); padding: 1px 6px; border-radius: 5px; color: #3b3f47; }
+
+  .card { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px 26px; box-shadow: 0 1px 2px rgba(20, 20, 10, .03); }
+  .figure { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px 22px 14px; overflow-x: auto; }
+  .figure svg { display: block; width: 100%; height: auto; min-width: 760px; }
+  .caption { font-size: 13px; color: var(--ink-3); margin: 10px 4px 0; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .grid-fig { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12.5px; color: var(--ink-3); font-weight: 600; letter-spacing: .04em; background: #fbfaf7; }
+  tr:last-child td { border-bottom: 0; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .tbl { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+
+  .tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 6px; font-weight: 600; margin-right: 4px; white-space: nowrap; }
+  .t-ctr { color: var(--ctr); background: var(--ctr-bg); }
+  .t-cvr { color: var(--cvr); background: var(--cvr-bg); }
+  .t-shr { color: var(--shr); background: var(--shr-bg); }
+  .t-imp { color: var(--imp); background: var(--imp-bg); }
+  .t-wide { color: var(--wide); background: var(--wide-bg); }
+  .t-neu { color: var(--ink-2); background: var(--neu-bg); }
+  .dot-y { color: var(--imp); font-weight: 700; }
+  .dot-n { color: #c4c1b8; }
+
+  .model-card { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 18px 16px; display: flex; flex-direction: column; }
+  .model-card .mh { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .model-card .mname { font-weight: 700; font-size: 16px; }
+  .model-card .mfile { font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); }
+  .model-card svg { width: 100%; height: auto; margin: 12px 0 8px; }
+  .model-card .mdesc { font-size: 13.5px; color: var(--ink-2); margin: 0; }
+  .model-card .mmeta { margin-top: 10px; font-size: 12.5px; color: var(--ink-3); border-top: 1px dashed var(--line-2); padding-top: 8px; }
+
+  .formula { background: #fbfaf7; border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; margin: 12px 0; font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; font-size: 17px; line-height: 1.9; overflow-x: auto; }
+  .formula .lbl { font-family: "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 12.5px; color: var(--ink-3); display: block; line-height: 1.4; margin-bottom: 2px; }
+  .formula var { font-style: italic; }
+  .loss-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .loss { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; border-top: 4px solid var(--line-2); }
+  .loss.ctr { border-top-color: var(--ctr); }
+  .loss.cvr { border-top-color: var(--cvr); }
+  .loss.imp { border-top-color: var(--imp); }
+  .loss.shr { border-top-color: var(--shr); }
+  .loss h4 { margin: 0 0 2px; font-size: 15.5px; }
+  .loss .where { font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); }
+  .loss p { font-size: 13.8px; color: var(--ink-2); }
+
+  .callout { border-left: 4px solid var(--wide); background: var(--wide-bg); border-radius: 0 10px 10px 0; padding: 12px 16px; font-size: 14px; color: #5a4710; margin: 16px 0; }
+  .callout.blue { border-left-color: var(--ctr); background: var(--ctr-bg); color: #1f4470; }
+  .callout b { color: inherit; }
+
+  .guard { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .guard:last-child { border-bottom: 0; }
+  .guard .gi { width: 30px; height: 30px; border-radius: 9px; background: var(--neu-bg); display: grid; place-items: center; font-weight: 700; color: var(--ink-2); font-size: 13px; }
+  .guard .gt { font-weight: 600; }
+  .guard .gd { font-size: 13.8px; color: var(--ink-2); }
+
+  .bar-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) 90px; align-items: center; gap: 12px; padding: 7px 0; font-size: 13.5px; }
+  .bar-track { height: 14px; background: var(--neu-bg); border-radius: 7px; overflow: hidden; display: flex; }
+  .bar-track span { display: block; height: 100%; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 12.5px; color: var(--ink-3); margin-top: 10px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+
+  footer { margin-top: 80px; color: var(--ink-3); font-size: 12.5px; border-top: 1px solid var(--line); padding-top: 18px; }
+
+  svg text { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif; }
+  svg .mono { font-family: Consolas, "Cascadia Code", monospace; }
+
+  @media (max-width: 1080px) {
+    .layout { grid-template-columns: 1fr; }
+    nav.toc { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 20px 24px; }
+    main { padding: 32px 22px 80px; }
+    .grid-3 { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 720px) {
+    .grid-2, .grid-3, .grid-fig, .loss-grid { grid-template-columns: 1fr; }
+  }
+  @media print {
+    nav.toc { display: none; }
+    .layout { grid-template-columns: 1fr; }
+    body { background: #fff; }
+    section { break-inside: avoid-page; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<nav class="toc">
+  <div class="brand">模型结构图解</div>
+  <div class="sub">CVR 纠偏多任务 · 代码对照</div>
+  <a href="#map"><span class="n">01</span>代码地图</a>
+  <a href="#flow"><span class="n">02</span>总数据流</a>
+  <a href="#emb"><span class="n">03</span>共享特征层</a>
+  <a href="#zoo"><span class="n">04</span>六个配置</a>
+  <a href="#experts"><span class="n">05</span>解耦专家层</a>
+  <a href="#towers"><span class="n">06</span>任务塔与 wide</a>
+  <a href="#calib"><span class="n">07</span>倾向校准 C1</a>
+  <a href="#loss"><span class="n">08</span>损失层</a>
+  <a href="#step"><span class="n">09</span>一次训练步</a>
+  <a href="#params"><span class="n">10</span>超参与参数量</a>
+  <a href="#guards"><span class="n">11</span>代码里的守卫</a>
+</nav>
+
+<main>
+
+<header class="hero">
+  <div class="eyebrow">cvr-debias · src/models · src/losses · src/calibration</div>
+  <h1>从一条曝光样本到四项损失：<br>模型代码与结构图解</h1>
+  <p class="lede">本文按代码实际结构画图，所有维度、默认值与公式都取自仓库当前版本（<code>configs/model/*.yaml</code>、<code>configs/loss/*.yaml</code>、<code>configs/exp/b5_full.yaml</code>）。主表 6 个配置的组织方式是「结构 × 损失」：模型只负责产出 logit，纠偏全部发生在损失层。</p>
+  <div class="chips">
+    <span class="chip"><i style="background:var(--ctr)"></i>CTR / 倾向</span>
+    <span class="chip"><i style="background:var(--cvr)"></i>CVR / 转化</span>
+    <span class="chip"><i style="background:var(--shr)"></i>共享</span>
+    <span class="chip"><i style="background:var(--imp)"></i>插补 δ̂</span>
+    <span class="chip"><i style="background:var(--wide)"></i>目标编码 wide</span>
+  </div>
+</header>
+
+<!-- 01 代码地图 -->
+<section id="map">
+  <h2><span class="num">01</span>代码地图</h2>
+  <p class="h2-sub">四层结构各对应一个目录；模型与损失正交，任一模型可以配任一损失。</p>
+  <div class="tbl">
+  <table>
+    <thead><tr><th style="width:24%">文件</th><th style="width:16%">层</th><th>职责</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">src/features/embedding.py</td><td><span class="tag t-neu">共享特征层</span></td><td><code>EmbeddingBank</code>：23 域各一张表，多值 K=8 做 masked mean，拼成 368 维向量</td></tr>
+      <tr><td class="mono">src/models/experts.py</td><td><span class="tag t-shr">专家层</span></td><td><code>MLPExpert</code>（两层 MLP）、<code>GatedExperts</code>（MMoE 门控）、<code>DisentangledExperts</code>（倾向 / 转化 / 共享三组 + 掩码门控）</td></tr>
+      <tr><td class="mono">src/models/towers.py</td><td><span class="tag t-neu">任务塔</span></td><td><code>Tower</code>：MLP → 1 个 logit；<code>zero_init</code> 把末层置零</td></tr>
+      <tr><td class="mono">src/models/base.py</td><td><span class="tag t-wide">契约</span></td><td>注册表、统一输出 <code>{ctr_logit, cvr_logit, imp, extras}</code>、<code>WideMixin</code>（目标编码直连）</td></tr>
+      <tr><td class="mono">src/models/baselines.py</td><td><span class="tag t-neu">模型</span></td><td><code>mlp_cvr</code> · <code>esmm</code> · <code>mmoe</code></td></tr>
+      <tr><td class="mono">src/models/uc_escm.py</td><td><span class="tag t-neu">模型</span></td><td><code>uc_escm</code>：解耦专家 + 三塔（CTR / CVR / 插补）</td></tr>
+      <tr><td class="mono">src/calibration/temperature.py</td><td><span class="tag t-ctr">校准 C1</span></td><td>温度 T（NLL 网格）、截断 τ（α 分位）、α 选择准则（ECE + ESS 方差项）</td></tr>
+      <tr><td class="mono">src/losses/causal.py</td><td><span class="tag t-cvr">损失层</span></td><td>ẽ 计算、CTCVR、朴素 / IPS / SNIPS / DR / VR-DR（MRDR 权重）</td></tr>
+      <tr><td class="mono">src/losses/weighting.py</td><td><span class="tag t-neu">汇总</span></td><td>多任务加权：主表用 <code>fixed</code>（四项均为 1.0）；<code>uncertainty</code> 仅作 C4 对照</td></tr>
+      <tr><td class="mono">src/train.py · compute_losses</td><td><span class="tag t-neu">组装</span></td><td>按 <code>loss.name</code> 决定算哪几项损失，见第 08 节矩阵</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<!-- 02 总数据流 -->
+<section id="flow">
+  <h2><span class="num">02</span>总数据流：UC-ESCM（主表三个变体共用）</h2>
+  <p class="h2-sub">一条曝光样本 → 368 维共享向量 → 8 个专家按角色分组 → 三个塔 → 三个输出 → 损失层用 ẽ 加权。</p>
+  <div class="figure">
+  <svg viewBox="0 0 1060 566" role="img" aria-label="UC-ESCM 总数据流">
+    <defs>
+      <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a8f99"/></marker>
+      <marker id="arC" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f6fb3"/></marker>
+      <marker id="arV" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c2572b"/></marker>
+      <marker id="arG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2c8a63"/></marker>
+      <marker id="arW" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a07a12"/></marker>
+      <filter id="sh" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="0" dy="1" stdDeviation="1.2" flood-color="#000" flood-opacity=".06"/></filter>
+    </defs>
+
+    <!-- 列标题 -->
+    <g font-size="12" fill="#7b8394" letter-spacing="1.5">
+      <text x="70" y="24" text-anchor="middle">输入</text>
+      <text x="215" y="24" text-anchor="middle">共享特征层</text>
+      <text x="420" y="24" text-anchor="middle">解耦专家层</text>
+      <text x="640" y="24" text-anchor="middle">任务塔层</text>
+      <text x="820" y="24" text-anchor="middle">输出</text>
+      <text x="975" y="24" text-anchor="middle">损失层</text>
+    </g>
+    <line x1="20" y1="36" x2="1040" y2="36" stroke="#e4e2da"/>
+
+    <!-- 输入 -->
+    <g filter="url(#sh)">
+      <rect x="18" y="150" width="104" height="150" rx="12" fill="#f1f0eb" stroke="#d3d0c6"/>
+    </g>
+    <text x="70" y="180" text-anchor="middle" font-size="14" font-weight="700" fill="#1f2328">ids</text>
+    <text x="70" y="200" text-anchor="middle" font-size="12" class="mono" fill="#4a5160">[B, 23, 8]</text>
+    <g fill="#d3d0c6">
+      <rect x="36" y="214" width="68" height="6" rx="2"/><rect x="36" y="224" width="68" height="6" rx="2"/>
+      <rect x="36" y="234" width="68" height="6" rx="2"/><rect x="36" y="244" width="68" height="6" rx="2"/>
+    </g>
+    <text x="70" y="272" text-anchor="middle" font-size="11.5" fill="#7b8394">23 域 · 多值 K=8</text>
+    <text x="70" y="288" text-anchor="middle" font-size="11.5" fill="#7b8394">0=PAD 1=OOV</text>
+
+    <!-- wide 输入 -->
+    <rect x="18" y="400" width="104" height="72" rx="12" fill="#faf2dc" stroke="#e3cf8e"/>
+    <text x="70" y="428" text-anchor="middle" font-size="13.5" font-weight="700" fill="#a07a12">te_logit</text>
+    <text x="70" y="447" text-anchor="middle" font-size="12" class="mono" fill="#8a6a10">[B, 6]</text>
+    <text x="70" y="463" text-anchor="middle" font-size="11" fill="#8a6a10">6 域目标编码</text>
+
+    <!-- Embedding -->
+    <path d="M122 225 H150" stroke="#8a8f99" stroke-width="1.6" marker-end="url(#ar)"/>
+    <g filter="url(#sh)"><rect x="152" y="140" width="128" height="170" rx="12" fill="#fff" stroke="#d3d0c6"/></g>
+    <text x="216" y="168" text-anchor="middle" font-size="13.5" font-weight="700">EmbeddingBank</text>
+    <text x="216" y="187" text-anchor="middle" font-size="11.5" fill="#7b8394">每域一张表 · dim 16</text>
+    <g>
+      <rect x="172" y="200" width="88" height="22" rx="6" fill="#f1f0eb"/>
+      <text x="216" y="215" text-anchor="middle" font-size="11.5" fill="#4a5160">查表 [B,8,16]</text>
+      <rect x="172" y="228" width="88" height="22" rx="6" fill="#f1f0eb"/>
+      <text x="216" y="243" text-anchor="middle" font-size="11.5" fill="#4a5160">masked mean</text>
+      <rect x="172" y="256" width="88" height="22" rx="6" fill="#f1f0eb"/>
+      <text x="216" y="271" text-anchor="middle" font-size="11.5" fill="#4a5160">拼接 23 域</text>
+    </g>
+    <text x="216" y="298" text-anchor="middle" font-size="12" class="mono" fill="#1f2328">x ∈ [B, 368]</text>
+
+    <!-- 专家层外框 -->
+    <rect x="316" y="56" width="210" height="440" rx="14" fill="#fbfaf7" stroke="#e4e2da" stroke-dasharray="4 4"/>
+    <text x="421" y="78" text-anchor="middle" font-size="11.5" fill="#7b8394">DisentangledExperts（8 个两层 MLP，368→32→32）</text>
+
+    <!-- x 分发到专家 -->
+    <path d="M280 225 C300 225 300 225 316 225" stroke="#8a8f99" stroke-width="1.6"/>
+    <!-- 专家：P -->
+    <g>
+      <rect x="336" y="96" width="78" height="34" rx="9" fill="#e8f0fa" stroke="#9dbde3"/><text x="375" y="118" text-anchor="middle" font-size="12.5" fill="#2f6fb3" font-weight="600">倾向 P1</text>
+      <rect x="336" y="136" width="78" height="34" rx="9" fill="#e8f0fa" stroke="#9dbde3"/><text x="375" y="158" text-anchor="middle" font-size="12.5" fill="#2f6fb3" font-weight="600">倾向 P2</text>
+      <rect x="336" y="186" width="78" height="34" rx="9" fill="#eeebf7" stroke="#b9afdc"/><text x="375" y="208" text-anchor="middle" font-size="12.5" fill="#6b5ca5" font-weight="600">共享 S1</text>
+      <rect x="336" y="226" width="78" height="34" rx="9" fill="#eeebf7" stroke="#b9afdc"/><text x="375" y="248" text-anchor="middle" font-size="12.5" fill="#6b5ca5" font-weight="600">共享 S2</text>
+      <rect x="336" y="266" width="78" height="34" rx="9" fill="#eeebf7" stroke="#b9afdc"/><text x="375" y="288" text-anchor="middle" font-size="12.5" fill="#6b5ca5" font-weight="600">共享 S3</text>
+      <rect x="336" y="306" width="78" height="34" rx="9" fill="#eeebf7" stroke="#b9afdc"/><text x="375" y="328" text-anchor="middle" font-size="12.5" fill="#6b5ca5" font-weight="600">共享 S4</text>
+      <rect x="336" y="356" width="78" height="34" rx="9" fill="#fbece4" stroke="#e8b29a"/><text x="375" y="378" text-anchor="middle" font-size="12.5" fill="#c2572b" font-weight="600">转化 C1</text>
+      <rect x="336" y="396" width="78" height="34" rx="9" fill="#fbece4" stroke="#e8b29a"/><text x="375" y="418" text-anchor="middle" font-size="12.5" fill="#c2572b" font-weight="600">转化 C2</text>
+    </g>
+    <!-- 门控 -->
+    <g filter="url(#sh)">
+      <rect x="446" y="150" width="62" height="70" rx="10" fill="#fff" stroke="#2f6fb3" stroke-width="1.4"/>
+      <rect x="446" y="300" width="62" height="70" rx="10" fill="#fff" stroke="#c2572b" stroke-width="1.4"/>
+    </g>
+    <text x="477" y="178" text-anchor="middle" font-size="12.5" font-weight="700" fill="#2f6fb3">gate</text>
+    <text x="477" y="196" text-anchor="middle" font-size="12.5" font-weight="700" fill="#2f6fb3">ctr</text>
+    <text x="477" y="212" text-anchor="middle" font-size="10.5" fill="#7b8394">P + S</text>
+    <text x="477" y="328" text-anchor="middle" font-size="12.5" font-weight="700" fill="#c2572b">gate</text>
+    <text x="477" y="346" text-anchor="middle" font-size="12.5" font-weight="700" fill="#c2572b">cvr</text>
+    <text x="477" y="362" text-anchor="middle" font-size="10.5" fill="#7b8394">C + S</text>
+    <!-- 专家 → 门控 连线 -->
+    <g stroke-width="1.2" fill="none" opacity=".75">
+      <path d="M414 113 C430 113 430 175 446 175" stroke="#2f6fb3"/>
+      <path d="M414 153 C430 153 430 180 446 180" stroke="#2f6fb3"/>
+      <path d="M414 203 C430 203 430 190 446 190" stroke="#2f6fb3"/>
+      <path d="M414 243 C430 243 430 196 446 196" stroke="#2f6fb3"/>
+      <path d="M414 283 C430 283 430 202 446 202" stroke="#2f6fb3"/>
+      <path d="M414 323 C430 323 430 208 446 208" stroke="#2f6fb3"/>
+      <path d="M414 203 C430 203 430 312 446 312" stroke="#c2572b"/>
+      <path d="M414 243 C430 243 430 318 446 318" stroke="#c2572b"/>
+      <path d="M414 283 C430 283 430 324 446 324" stroke="#c2572b"/>
+      <path d="M414 323 C430 323 430 330 446 330" stroke="#c2572b"/>
+      <path d="M414 373 C430 373 430 342 446 342" stroke="#c2572b"/>
+      <path d="M414 413 C430 413 430 352 446 352" stroke="#c2572b"/>
+    </g>
+    <text x="421" y="470" text-anchor="middle" font-size="11" fill="#7b8394">掩码：被屏蔽专家的门控 logit 置 −∞</text>
+
+    <!-- 门控输出到塔 -->
+    <path d="M508 185 H560" stroke="#2f6fb3" stroke-width="1.8" marker-end="url(#arC)"/>
+    <text x="534" y="177" text-anchor="middle" font-size="10.5" class="mono" fill="#2f6fb3">[B,32]</text>
+    <path d="M508 335 H560" stroke="#c2572b" stroke-width="1.8" marker-end="url(#arV)"/>
+    <path d="M530 335 C545 335 545 420 560 420" stroke="#c2572b" stroke-width="1.8" fill="none" marker-end="url(#arV)"/>
+    <text x="534" y="327" text-anchor="middle" font-size="10.5" class="mono" fill="#c2572b">[B,32]</text>
+
+    <!-- 塔 -->
+    <g filter="url(#sh)">
+      <rect x="562" y="160" width="156" height="52" rx="11" fill="#e8f0fa" stroke="#9dbde3"/>
+      <rect x="562" y="309" width="156" height="52" rx="11" fill="#fbece4" stroke="#e8b29a"/>
+      <rect x="562" y="394" width="156" height="52" rx="11" fill="#e5f4ec" stroke="#95cdb3"/>
+    </g>
+    <text x="640" y="182" text-anchor="middle" font-size="13.5" font-weight="700" fill="#2f6fb3">CTR 塔</text>
+    <text x="640" y="199" text-anchor="middle" font-size="10.5" fill="#4a5160">32→64→32→1 · 末层零初始化</text>
+    <text x="640" y="331" text-anchor="middle" font-size="13.5" font-weight="700" fill="#c2572b">CVR 塔</text>
+    <text x="640" y="348" text-anchor="middle" font-size="10.5" fill="#4a5160">32→64→32→1</text>
+    <text x="640" y="416" text-anchor="middle" font-size="13.5" font-weight="700" fill="#2c8a63">插补塔</text>
+    <text x="640" y="433" text-anchor="middle" font-size="10.5" fill="#4a5160">32→64→32→1 · 不与 CVR 共参</text>
+
+    <!-- wide 加到 CTR -->
+    <path d="M122 436 C210 436 210 540 300 540 H746 Q760 540 760 526 V200" stroke="#a07a12" stroke-width="1.6" fill="none" stroke-dasharray="5 4" marker-end="url(#arW)"/>
+    <rect x="420" y="527" width="250" height="26" rx="13" fill="#faf2dc"/>
+    <text x="545" y="544" text-anchor="middle" font-size="11.5" fill="#8a6a10">Σ w_f · te_f，w 冻结为 1/6（frozen）</text>
+
+    <!-- 塔 → 输出 -->
+    <circle cx="760" cy="186" r="11" fill="#fff" stroke="#a07a12" stroke-width="1.4"/>
+    <text x="760" y="191" text-anchor="middle" font-size="14" fill="#a07a12" font-weight="700">+</text>
+    <path d="M718 186 H748" stroke="#2f6fb3" stroke-width="1.8"/>
+    <path d="M771 186 H790" stroke="#2f6fb3" stroke-width="1.8" marker-end="url(#arC)"/>
+    <path d="M718 335 H790" stroke="#c2572b" stroke-width="1.8" marker-end="url(#arV)"/>
+    <path d="M718 420 H790" stroke="#2c8a63" stroke-width="1.8" marker-end="url(#arG)"/>
+
+    <g filter="url(#sh)">
+      <rect x="792" y="166" width="96" height="40" rx="10" fill="#fff" stroke="#2f6fb3"/>
+      <rect x="792" y="315" width="96" height="40" rx="10" fill="#fff" stroke="#c2572b"/>
+      <rect x="792" y="400" width="96" height="40" rx="10" fill="#fff" stroke="#2c8a63"/>
+    </g>
+    <text x="840" y="191" text-anchor="middle" font-size="13" class="mono" fill="#2f6fb3">ctr_logit</text>
+    <text x="840" y="340" text-anchor="middle" font-size="13" class="mono" fill="#c2572b">cvr_logit</text>
+    <text x="840" y="425" text-anchor="middle" font-size="13" class="mono" fill="#2c8a63">imp = δ̂</text>
+    <text x="840" y="458" text-anchor="middle" font-size="10.5" fill="#7b8394">softplus，上限 20</text>
+
+    <!-- ẽ -->
+    <path d="M840 206 V244" stroke="#2f6fb3" stroke-width="1.4" stroke-dasharray="3 3" marker-end="url(#arC)"/>
+    <rect x="776" y="246" width="128" height="44" rx="10" fill="#e8f0fa" stroke="#9dbde3"/>
+    <text x="840" y="265" text-anchor="middle" font-size="12.5" font-weight="700" fill="#2f6fb3">ẽ = max(σ(s/T), τ)</text>
+    <text x="840" y="281" text-anchor="middle" font-size="10.5" fill="#4a5160">detach · 不回传梯度</text>
+
+    <!-- 损失 -->
+    <g filter="url(#sh)"><rect x="922" y="96" width="120" height="380" rx="12" fill="#fff" stroke="#d3d0c6"/></g>
+    <g font-size="12.5">
+      <rect x="934" y="112" width="96" height="44" rx="8" fill="#e8f0fa"/>
+      <text x="982" y="131" text-anchor="middle" font-weight="700" fill="#2f6fb3">L_ctr</text>
+      <text x="982" y="147" text-anchor="middle" font-size="10.5" fill="#4a5160">BCE · 全曝光</text>
+      <rect x="934" y="166" width="96" height="44" rx="8" fill="#eeebf7"/>
+      <text x="982" y="185" text-anchor="middle" font-weight="700" fill="#6b5ca5">L_ctcvr</text>
+      <text x="982" y="201" text-anchor="middle" font-size="10.5" fill="#4a5160">pCTR·pCVR</text>
+      <rect x="934" y="220" width="96" height="58" rx="8" fill="#fbece4"/>
+      <text x="982" y="240" text-anchor="middle" font-weight="700" fill="#c2572b">L_cvr</text>
+      <text x="982" y="256" text-anchor="middle" font-size="10.5" fill="#4a5160">IPS / DR / VR-DR</text>
+      <text x="982" y="270" text-anchor="middle" font-size="10.5" fill="#4a5160">用 ẽ 加权</text>
+      <rect x="934" y="288" width="96" height="58" rx="8" fill="#e5f4ec"/>
+      <text x="982" y="308" text-anchor="middle" font-weight="700" fill="#2c8a63">L_imp</text>
+      <text x="982" y="324" text-anchor="middle" font-size="10.5" fill="#4a5160">MSE 或</text>
+      <text x="982" y="338" text-anchor="middle" font-size="10.5" fill="#4a5160">MRDR 加权</text>
+      <line x1="940" y1="362" x2="1024" y2="362" stroke="#d3d0c6"/>
+      <text x="982" y="386" text-anchor="middle" font-weight="700" fill="#1f2328">总损失</text>
+      <text x="982" y="404" text-anchor="middle" font-size="11" fill="#4a5160">四项权重</text>
+      <text x="982" y="420" text-anchor="middle" font-size="11" fill="#4a5160">均固定为 1.0</text>
+      <text x="982" y="448" text-anchor="middle" font-size="10.5" class="mono" fill="#7b8394">weighting: fixed</text>
+    </g>
+    <path d="M888 186 C905 186 905 134 922 134" stroke="#2f6fb3" stroke-width="1.4" fill="none" marker-end="url(#arC)"/>
+    <path d="M888 335 C905 335 905 250 922 250" stroke="#c2572b" stroke-width="1.4" fill="none" marker-end="url(#arV)"/>
+    <path d="M888 420 C905 420 905 318 922 318" stroke="#2c8a63" stroke-width="1.4" fill="none" marker-end="url(#arG)"/>
+    <path d="M904 268 C913 268 913 245 922 245" stroke="#2f6fb3" stroke-width="1.2" fill="none" stroke-dasharray="3 3" marker-end="url(#arC)"/>
+  </svg>
+  </div>
+  <p class="caption">图 1　UC-ESCM 的前向与损失组装。插补塔与 CVR 塔读同一份转化侧表征 <code>reps["cvr"]</code>，但参数不共享。wide 只接到 CTR 头（<code>backbone=deep_wide</code>）；CTR 塔末层零初始化，保证训练前 CTR 分数恰好等于 6 域加性基线。</p>
+</section>
+
+<!-- 03 共享特征层 -->
+<section id="emb">
+  <h2><span class="num">03</span>共享特征层：EmbeddingBank</h2>
+  <p class="h2-sub">23 个稀疏域，每域一张 embedding 表；多值域用定长 K=8 补齐后做 masked mean。</p>
+  <div class="grid-fig">
+    <div class="figure" style="padding:18px">
+      <svg viewBox="0 0 520 300" style="min-width:0">
+        <text x="20" y="26" font-size="12.5" fill="#7b8394">单个域 i 的计算（K=8）</text>
+        <g font-size="12" class="mono">
+          <!-- id 槽 -->
+          <g>
+            <rect x="20" y="44" width="52" height="30" rx="6" fill="#fff" stroke="#d3d0c6"/><text x="46" y="64" text-anchor="middle">57</text>
+            <rect x="76" y="44" width="52" height="30" rx="6" fill="#fff" stroke="#d3d0c6"/><text x="102" y="64" text-anchor="middle">903</text>
+            <rect x="132" y="44" width="52" height="30" rx="6" fill="#fff" stroke="#d3d0c6"/><text x="158" y="64" text-anchor="middle">1</text>
+            <rect x="188" y="44" width="52" height="30" rx="6" fill="#f1f0eb" stroke="#e4e2da"/><text x="214" y="64" text-anchor="middle" fill="#b0ada4">0</text>
+            <rect x="244" y="44" width="52" height="30" rx="6" fill="#f1f0eb" stroke="#e4e2da"/><text x="270" y="64" text-anchor="middle" fill="#b0ada4">0</text>
+            <text x="318" y="64" fill="#b0ada4">…</text>
+            <rect x="340" y="44" width="52" height="30" rx="6" fill="#f1f0eb" stroke="#e4e2da"/><text x="366" y="64" text-anchor="middle" fill="#b0ada4">0</text>
+          </g>
+        </g>
+        <g font-size="11" fill="#7b8394">
+          <text x="74" y="92" text-anchor="middle">真实取值（≥2）</text>
+          <text x="158" y="92" text-anchor="middle">OOV</text>
+          <text x="290" y="92" text-anchor="middle">PAD（mask=0）</text>
+        </g>
+        <path d="M206 100 V124" stroke="#8a8f99" stroke-width="1.4" marker-end="url(#ar)"/>
+        <rect x="100" y="128" width="212" height="36" rx="9" fill="#f1f0eb"/>
+        <text x="206" y="151" text-anchor="middle" font-size="12.5">查表 → [K, 16]，PAD 行恒为 0</text>
+        <path d="M206 164 V186" stroke="#8a8f99" stroke-width="1.4" marker-end="url(#ar)"/>
+        <rect x="80" y="190" width="252" height="36" rx="9" fill="#f1f0eb"/>
+        <text x="206" y="213" text-anchor="middle" font-size="12.5">Σ(emb·mask) / max(Σmask, 1)</text>
+        <path d="M206 226 V248" stroke="#8a8f99" stroke-width="1.4" marker-end="url(#ar)"/>
+        <rect x="140" y="252" width="132" height="32" rx="9" fill="#fff" stroke="#6b5ca5"/>
+        <text x="206" y="273" text-anchor="middle" font-size="12.5" fill="#6b5ca5" font-weight="600">域向量 [16]</text>
+        <g font-size="11.5" fill="#4a5160">
+          <text x="360" y="150">初始化 N(0, 0.01²)</text>
+          <text x="360" y="212">整域缺失时分母取 1</text>
+          <text x="360" y="273">23 域拼接 → 368 维</text>
+        </g>
+      </svg>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">要点</h3>
+      <p><b>id 语义</b>：0 = 缺失 / 补齐，1 = OOV，≥2 = 真实取值。词表在曝光级统计，低频（少于 5 次）截断进 OOV。</p>
+      <p><b>PAD 行置零</b>：<code>table.weight[0]</code> 初始化为 0，既不参与 masked mean 的分子，也保证补齐位没有信号。</p>
+      <p><b>共享</b>：所有塔、所有专家读同一份 <code>x</code>。稀疏场景下共享 embedding 是任务间迁移的主要通道，代码不做域间拆分。</p>
+      <p><b>输出</b>：<code>out_dim = Σ dims = 23 × 16 = 368</code>。<code>dim</code> 也可以按域给列表（批次 3 维度实验用过），主表统一 16。</p>
+    </div>
+  </div>
+</section>
+
+<!-- 04 六个配置 -->
+<section id="zoo">
+  <h2><span class="num">04</span>主表六个配置：结构 × 损失</h2>
+  <p class="h2-sub">配置名写作「模型 / 损失」。三个纠偏变体结构完全相同，只换损失；MMoE 与 ESMM 用同一种 esmm 损失。</p>
+
+  <div class="grid-3">
+    <!-- mlp_cvr -->
+    <div class="model-card">
+      <div class="mh"><span class="mname">mlp_cvr / bce</span><span class="mfile">baselines.py</span></div>
+      <svg viewBox="0 0 300 150">
+        <rect x="10" y="60" width="60" height="30" rx="7" fill="#f1f0eb"/><text x="40" y="80" text-anchor="middle" font-size="11.5">Emb 368</text>
+        <path d="M70 75 H118" stroke="#8a8f99" stroke-width="1.4" marker-end="url(#ar)"/>
+        <rect x="120" y="56" width="90" height="38" rx="8" fill="#fbece4" stroke="#e8b29a"/><text x="165" y="72" text-anchor="middle" font-size="11.5" font-weight="700" fill="#c2572b">CVR 塔</text><text x="165" y="87" text-anchor="middle" font-size="10" class="mono" fill="#4a5160">368→64→32→1</text>
+        <path d="M210 75 H238" stroke="#c2572b" stroke-width="1.4" marker-end="url(#arV)"/>
+        <text x="270" y="79" text-anchor="middle" font-size="11" class="mono" fill="#c2572b">cvr</text>
+        <text x="150" y="126" text-anchor="middle" font-size="11" fill="#7b8394">只在点击样本上算 BCE</text>
+      </svg>
+      <p class="mdesc">朴素 CVR 下界：完全不处理样本选择偏差，也没有 CTR 通路，因此不接 wide、不做校准。</p>
+      <div class="mmeta">损失：L_cvr（朴素）· 早停看 val CVR logloss</div>
+    </div>
+
+    <!-- esmm -->
+    <div class="model-card">
+      <div class="mh"><span class="mname">esmm / esmm</span><span class="mfile">baselines.py</span></div>
+      <svg viewBox="0 0 300 150">
+        <rect x="10" y="60" width="60" height="30" rx="7" fill="#f1f0eb"/><text x="40" y="80" text-anchor="middle" font-size="11.5">Emb 368</text>
+        <path d="M70 75 C95 75 95 40 118 40" stroke="#8a8f99" stroke-width="1.4" fill="none" marker-end="url(#ar)"/>
+        <path d="M70 75 C95 75 95 110 118 110" stroke="#8a8f99" stroke-width="1.4" fill="none" marker-end="url(#ar)"/>
+        <rect x="120" y="22" width="90" height="36" rx="8" fill="#e8f0fa" stroke="#9dbde3"/><text x="165" y="38" text-anchor="middle" font-size="11.5" font-weight="700" fill="#2f6fb3">CTR 塔</text><text x="165" y="52" text-anchor="middle" font-size="10" class="mono" fill="#4a5160">368→64→32→1</text>
+        <rect x="120" y="92" width="90" height="36" rx="8" fill="#fbece4" stroke="#e8b29a"/><text x="165" y="108" text-anchor="middle" font-size="11.5" font-weight="700" fill="#c2572b">CVR 塔</text><text x="165" y="122" text-anchor="middle" font-size="10" class="mono" fill="#4a5160">368→64→32→1</text>
+        <path d="M210 40 H226" stroke="#2f6fb3" stroke-width="1.4"/>
+        <circle cx="232" cy="40" r="6" fill="#faf2dc" stroke="#a07a12"/><text x="232" y="44" text-anchor="middle" font-size="10" fill="#a07a12">+</text>
+        <path d="M238 40 H256" stroke="#2f6fb3" stroke-width="1.4" marker-end="url(#arC)"/>
+        <path d="M210 110 H256" stroke="#c2572b" stroke-width="1.4" marker-end="url(#arV)"/>
+        <text x="280" y="44" text-anchor="middle" font-size="11" class="mono" fill="#2f6fb3">ctr</text>
+        <text x="280" y="114" text-anchor="middle" font-size="11" class="mono" fill="#c2572b">cvr</text>
+        <rect x="236" y="64" width="60" height="22" rx="11" fill="#eeebf7"/><text x="266" y="79" text-anchor="middle" font-size="10" fill="#6b5ca5">ctr × cvr</text>
+      </svg>
+      <p class="mdesc">共享 embedding，两塔各自独立。pCVR 不直接受监督，只通过 pCTCVR = pCTR·pCVR 在全曝光空间间接学到。</p>
+      <div class="mmeta">损失：L_ctr + L_ctcvr · CTR 头接 wide</div>
+    </div>
+
+    <!-- mmoe -->
+    <div class="model-card">
+      <div class="mh"><span class="mname">mmoe / esmm</span><span class="mfile">baselines.py</span></div>
+      <svg viewBox="0 0 300 150">
+        <rect x="6" y="60" width="54" height="30" rx="7" fill="#f1f0eb"/><text x="33" y="80" text-anchor="middle" font-size="11">Emb</text>
+        <path d="M60 75 H76" stroke="#8a8f99" stroke-width="1.4" marker-end="url(#ar)"/>
+        <rect x="78" y="34" width="70" height="82" rx="9" fill="#eeebf7" stroke="#b9afdc"/>
+        <g fill="#fff" stroke="#b9afdc">
+          <rect x="86" y="42" width="24" height="14" rx="3"/><rect x="116" y="42" width="24" height="14" rx="3"/>
+          <rect x="86" y="60" width="24" height="14" rx="3"/><rect x="116" y="60" width="24" height="14" rx="3"/>
+          <rect x="86" y="78" width="24" height="14" rx="3"/><rect x="116" y="78" width="24" height="14" rx="3"/>
+          <rect x="86" y="96" width="24" height="14" rx="3"/><rect x="116" y="96" width="24" height="14" rx="3"/>
+        </g>
+        <text x="113" y="132" text-anchor="middle" font-size="10" fill="#6b5ca5">8 专家全共享</text>
+        <path d="M148 55 H170" stroke="#2f6fb3" stroke-width="1.4" marker-end="url(#arC)"/>
+        <path d="M148 95 H170" stroke="#c2572b" stroke-width="1.4" marker-end="url(#arV)"/>
+        <rect x="172" y="38" width="64" height="34" rx="8" fill="#e8f0fa" stroke="#9dbde3"/><text x="204" y="53" text-anchor="middle" font-size="11" font-weight="700" fill="#2f6fb3">CTR 塔</text><text x="204" y="66" text-anchor="middle" font-size="9.5" class="mono" fill="#4a5160">32→32→1</text>
+        <rect x="172" y="78" width="64" height="34" rx="8" fill="#fbece4" stroke="#e8b29a"/><text x="204" y="93" text-anchor="middle" font-size="11" font-weight="700" fill="#c2572b">CVR 塔</text><text x="204" y="106" text-anchor="middle" font-size="9.5" class="mono" fill="#4a5160">32→32→1</text>
+        <path d="M236 55 H262" stroke="#2f6fb3" stroke-width="1.4" marker-end="url(#arC)"/>
+        <path d="M236 95 H262" stroke="#c2572b" stroke-width="1.4" marker-end="url(#arV)"/>
+        <text x="282" y="59" text-anchor="middle" font-size="11" class="mono" fill="#2f6fb3">ctr</text>
+        <text x="282" y="99" text-anchor="middle" font-size="11" class="mono" fill="#c2572b">cvr</text>
+      </svg>
+      <p class="mdesc">每个任务一套 softmax 门控，从 8 个共享专家里取加权和。缓解任务冲突，但不触及选择偏差。<b>主表的事前锚点。</b></p>
+      <div class="mmeta">损失：L_ctr + L_ctcvr · 塔只有一层隐层 32</div>
+    </div>
+
+    <!-- uc_escm ips -->
+    <div class="model-card">
+      <div class="mh"><span class="mname">uc_escm / ips</span><span class="mfile">uc_escm.py</span></div>
+      <svg viewBox="0 0 300 150">
+        <rect x="6" y="60" width="54" height="30" rx="7" fill="#f1f0eb"/><text x="33" y="80" text-anchor="middle" font-size="11">Emb</text>
+        <path d="M60 75 H76" stroke="#8a8f99" stroke-width="1.4" marker-end="url(#ar)"/>
+        <rect x="78" y="26" width="58" height="98" rx="9" fill="#fbfaf7" stroke="#d3d0c6"/>
+        <rect x="84" y="32" width="46" height="18" rx="4" fill="#e8f0fa"/><text x="107" y="45" text-anchor="middle" font-size="9.5" fill="#2f6fb3">P×2</text>
+        <rect x="84" y="54" width="46" height="40" rx="4" fill="#eeebf7"/><text x="107" y="78" text-anchor="middle" font-size="9.5" fill="#6b5ca5">S×4</text>
+        <rect x="84" y="98" width="46" height="18" rx="4" fill="#fbece4"/><text x="107" y="111" text-anchor="middle" font-size="9.5" fill="#c2572b">C×2</text>
+        <path d="M136 50 H158" stroke="#2f6fb3" stroke-width="1.4" marker-end="url(#arC)"/>
+        <path d="M136 100 H158" stroke="#c2572b" stroke-width="1.4" marker-end="url(#arV)"/>
+        <rect x="160" y="34" width="66" height="32" rx="8" fill="#e8f0fa" stroke="#9dbde3"/><text x="193" y="54" text-anchor="middle" font-size="11" font-weight="700" fill="#2f6fb3">CTR 塔</text>
+        <rect x="160" y="84" width="66" height="32" rx="8" fill="#fbece4" stroke="#e8b29a"/><text x="193" y="104" text-anchor="middle" font-size="11" font-weight="700" fill="#c2572b">CVR 塔</text>
+        <rect x="160" y="122" width="66" height="22" rx="7" fill="#f1f0eb" stroke-dasharray="3 3" stroke="#c4c1b8"/><text x="193" y="137" text-anchor="middle" font-size="9.5" fill="#9a978d">插补塔（未使用）</text>
+        <path d="M226 50 H252" stroke="#2f6fb3" stroke-width="1.4" marker-end="url(#arC)"/>
+        <path d="M226 100 H252" stroke="#c2572b" stroke-width="1.4" marker-end="url(#arV)"/>
+        <text x="276" y="54" text-anchor="middle" font-size="11" class="mono" fill="#2f6fb3">ẽ</text>
+        <text x="276" y="104" text-anchor="middle" font-size="11" class="mono" fill="#c2572b">cvr</text>
+        <path d="M276 60 V86" stroke="#2f6fb3" stroke-width="1.2" stroke-dasharray="3 3" marker-end="url(#arC)"/>
+      </svg>
+      <p class="mdesc">ESCM²-IPS：点击样本的 CVR 损失除以 ẽ。插补塔仍在结构里，前向会算，但损失不用它，所以不受训练。</p>
+      <div class="mmeta">损失：L_ctr + L_ctcvr + L_cvr(IPS) · α=0.01 回退值</div>
+    </div>
+
+    <!-- uc_escm dr -->
+    <div class="model-card">
+      <div class="mh"><span class="mname">uc_escm / dr</span><span class="mfile">uc_escm.py</span></div>
+      <svg viewBox="0 0 300 150">
+        <rect x="6" y="60" width="54" height="30" rx="7" fill="#f1f0eb"/><text x="33" y="80" text-anchor="middle" font-size="11">Emb</text>
+        <path d="M60 75 H76" stroke="#8a8f99" stroke-width="1.4" marker-end="url(#ar)"/>
+        <rect x="78" y="26" width="58" height="98" rx="9" fill="#fbfaf7" stroke="#d3d0c6"/>
+        <rect x="84" y="32" width="46" height="18" rx="4" fill="#e8f0fa"/><text x="107" y="45" text-anchor="middle" font-size="9.5" fill="#2f6fb3">P×2</text>
+        <rect x="84" y="54" width="46" height="40" rx="4" fill="#eeebf7"/><text x="107" y="78" text-anchor="middle" font-size="9.5" fill="#6b5ca5">S×4</text>
+        <rect x="84" y="98" width="46" height="18" rx="4" fill="#fbece4"/><text x="107" y="111" text-anchor="middle" font-size="9.5" fill="#c2572b">C×2</text>
+        <path d="M136 46 H158" stroke="#2f6fb3" stroke-width="1.4" marker-end="url(#arC)"/>
+        <path d="M136 92 H158" stroke="#c2572b" stroke-width="1.4" marker-end="url(#arV)"/>
+        <path d="M146 92 C152 92 150 128 158 128" stroke="#c2572b" stroke-width="1.4" fill="none" marker-end="url(#arV)"/>
+        <rect x="160" y="30" width="66" height="30" rx="8" fill="#e8f0fa" stroke="#9dbde3"/><text x="193" y="49" text-anchor="middle" font-size="11" font-weight="700" fill="#2f6fb3">CTR 塔</text>
+        <rect x="160" y="77" width="66" height="30" rx="8" fill="#fbece4" stroke="#e8b29a"/><text x="193" y="96" text-anchor="middle" font-size="11" font-weight="700" fill="#c2572b">CVR 塔</text>
+        <rect x="160" y="114" width="66" height="30" rx="8" fill="#e5f4ec" stroke="#95cdb3"/><text x="193" y="133" text-anchor="middle" font-size="11" font-weight="700" fill="#2c8a63">插补塔</text>
+        <path d="M226 45 H252" stroke="#2f6fb3" stroke-width="1.4" marker-end="url(#arC)"/>
+        <path d="M226 92 H252" stroke="#c2572b" stroke-width="1.4" marker-end="url(#arV)"/>
+        <path d="M226 129 H252" stroke="#2c8a63" stroke-width="1.4" marker-end="url(#arG)"/>
+        <text x="276" y="49" text-anchor="middle" font-size="11" class="mono" fill="#2f6fb3">ẽ</text>
+        <text x="276" y="96" text-anchor="middle" font-size="11" class="mono" fill="#c2572b">cvr</text>
+        <text x="276" y="133" text-anchor="middle" font-size="11" class="mono" fill="#2c8a63">δ̂</text>
+      </svg>
+      <p class="mdesc">ESCM²-DR：全曝光上先用 δ̂ 插补每条样本的损失，再在点击样本上用 (δ−δ̂)/ẽ 纠偏。插补塔用点击空间普通 MSE 训练。</p>
+      <div class="mmeta">损失：L_ctr + L_ctcvr + L_cvr(DR) + L_imp(MSE)</div>
+    </div>
+
+    <!-- uc_escm vrdr -->
+    <div class="model-card">
+      <div class="mh"><span class="mname">uc_escm / vrdr</span><span class="mfile">uc_escm.py</span></div>
+      <svg viewBox="0 0 300 150">
+        <rect x="6" y="60" width="54" height="30" rx="7" fill="#f1f0eb"/><text x="33" y="80" text-anchor="middle" font-size="11">Emb</text>
+        <path d="M60 75 H76" stroke="#8a8f99" stroke-width="1.4" marker-end="url(#ar)"/>
+        <rect x="78" y="26" width="58" height="98" rx="9" fill="#fbfaf7" stroke="#d3d0c6"/>
+        <rect x="84" y="32" width="46" height="18" rx="4" fill="#e8f0fa"/><text x="107" y="45" text-anchor="middle" font-size="9.5" fill="#2f6fb3">P×2</text>
+        <rect x="84" y="54" width="46" height="40" rx="4" fill="#eeebf7"/><text x="107" y="78" text-anchor="middle" font-size="9.5" fill="#6b5ca5">S×4</text>
+        <rect x="84" y="98" width="46" height="18" rx="4" fill="#fbece4"/><text x="107" y="111" text-anchor="middle" font-size="9.5" fill="#c2572b">C×2</text>
+        <path d="M136 46 H158" stroke="#2f6fb3" stroke-width="1.4" marker-end="url(#arC)"/>
+        <path d="M136 92 H158" stroke="#c2572b" stroke-width="1.4" marker-end="url(#arV)"/>
+        <path d="M146 92 C152 92 150 128 158 128" stroke="#c2572b" stroke-width="1.4" fill="none" marker-end="url(#arV)"/>
+        <rect x="160" y="30" width="66" height="30" rx="8" fill="#e8f0fa" stroke="#9dbde3"/><text x="193" y="49" text-anchor="middle" font-size="11" font-weight="700" fill="#2f6fb3">CTR 塔</text>
+        <rect x="160" y="77" width="66" height="30" rx="8" fill="#fbece4" stroke="#e8b29a"/><text x="193" y="96" text-anchor="middle" font-size="11" font-weight="700" fill="#c2572b">CVR 塔</text>
+        <rect x="160" y="114" width="66" height="30" rx="8" fill="#e5f4ec" stroke="#95cdb3"/><text x="193" y="133" text-anchor="middle" font-size="11" font-weight="700" fill="#2c8a63">插补塔</text>
+        <path d="M226 45 H252" stroke="#2f6fb3" stroke-width="1.4" marker-end="url(#arC)"/>
+        <path d="M226 92 H252" stroke="#c2572b" stroke-width="1.4" marker-end="url(#arV)"/>
+        <path d="M226 129 H252" stroke="#2c8a63" stroke-width="1.4" marker-end="url(#arG)"/>
+        <text x="276" y="49" text-anchor="middle" font-size="11" class="mono" fill="#2f6fb3">ẽ</text>
+        <text x="276" y="96" text-anchor="middle" font-size="11" class="mono" fill="#c2572b">cvr</text>
+        <text x="276" y="133" text-anchor="middle" font-size="11" class="mono" fill="#2c8a63">δ̂</text>
+        <rect x="226" y="60" width="70" height="18" rx="9" fill="#e5f4ec"/><text x="261" y="73" text-anchor="middle" font-size="9.5" fill="#2c8a63">w=(1−ẽ)/ẽ²</text>
+      </svg>
+      <p class="mdesc">VR-DR（C2）：CVR 侧与 DR 相同；区别只在插补塔的目标，改为 MRDR 权重加权的平方误差，并做截断、自归一化、γ 定标。</p>
+      <div class="mmeta">损失：L_ctr + L_ctcvr + L_cvr(DR) + γ·L_imp(MRDR) · γ=0.2</div>
+    </div>
+  </div>
+
+  <h3>同一张表看清差异</h3>
+  <div class="tbl">
+  <table>
+    <thead><tr><th>配置</th><th>专家层</th><th>塔</th><th>wide</th><th class="num">L_ctr</th><th class="num">L_ctcvr</th><th>L_cvr</th><th>L_imp</th><th>用 ẽ</th></tr></thead>
+    <tbody>
+      <tr><td><b>mlp_cvr / bce</b></td><td>—</td><td>CVR</td><td><span class="dot-n">—</span></td><td class="num dot-n">—</td><td class="num dot-n">—</td><td>朴素（点击空间）</td><td class="dot-n">—</td><td class="dot-n">否</td></tr>
+      <tr><td><b>esmm / esmm</b></td><td>—</td><td>CTR · CVR</td><td><span class="tag t-wide">CTR</span></td><td class="num dot-y">●</td><td class="num dot-y">●</td><td class="dot-n">不直接监督</td><td class="dot-n">—</td><td class="dot-n">否</td></tr>
+      <tr><td><b>mmoe / esmm</b></td><td>8 共享 + 2 门控</td><td>CTR · CVR</td><td><span class="tag t-wide">CTR</span></td><td class="num dot-y">●</td><td class="num dot-y">●</td><td class="dot-n">不直接监督</td><td class="dot-n">—</td><td class="dot-n">否</td></tr>
+      <tr><td><b>uc_escm / ips</b></td><td>2P + 2C + 4S，掩码门控</td><td>CTR · CVR · 插补</td><td><span class="tag t-wide">CTR</span></td><td class="num dot-y">●</td><td class="num dot-y">●</td><td><span class="tag t-cvr">IPS</span></td><td class="dot-n">—</td><td><b>是</b></td></tr>
+      <tr><td><b>uc_escm / dr</b></td><td>同上</td><td>同上</td><td><span class="tag t-wide">CTR</span></td><td class="num dot-y">●</td><td class="num dot-y">●</td><td><span class="tag t-cvr">DR</span></td><td><span class="tag t-imp">MSE</span></td><td><b>是</b></td></tr>
+      <tr><td><b>uc_escm / vrdr</b></td><td>同上</td><td>同上</td><td><span class="tag t-wide">CTR</span></td><td class="num dot-y">●</td><td class="num dot-y">●</td><td><span class="tag t-cvr">DR</span></td><td><span class="tag t-imp">MRDR × γ</span></td><td><b>是</b></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="callout blue"><b>读法</b>：mmoe → uc_escm 这一组同时换了结构（专家分组）和损失（加入纠偏项），所以主表的「变体 vs MMoE」差值混有两部分来源；三个变体之间只差损失，彼此可以直接比较。</div>
+</section>
+
+<!-- 05 解耦专家 -->
+<section id="experts">
+  <h2><span class="num">05</span>解耦专家层：掩码门控怎么工作</h2>
+  <p class="h2-sub"><code>DisentangledExperts</code>：同一个专家池，用两条固定掩码决定每个门控能看到哪些专家。</p>
+  <div class="grid-fig">
+    <div class="figure" style="padding:18px">
+      <svg viewBox="0 0 520 330" style="min-width:0">
+        <text x="20" y="24" font-size="12.5" fill="#7b8394">专家下标 0–7 与两条掩码（1 = 可见）</text>
+        <!-- 使用重新排列：P0 P1 C2 C3 S4 S5 S6 S7 -->
+        <g font-size="11.5" text-anchor="middle">
+          <g transform="translate(0,0)">
+            <rect x="126" y="62" width="44" height="34" rx="7" fill="#e8f0fa" stroke="#9dbde3"/><text x="148" y="84" fill="#2f6fb3" font-weight="700">P</text>
+            <rect x="174" y="62" width="44" height="34" rx="7" fill="#e8f0fa" stroke="#9dbde3"/><text x="196" y="84" fill="#2f6fb3" font-weight="700">P</text>
+            <rect x="222" y="62" width="44" height="34" rx="7" fill="#fbece4" stroke="#e8b29a"/><text x="244" y="84" fill="#c2572b" font-weight="700">C</text>
+            <rect x="270" y="62" width="44" height="34" rx="7" fill="#fbece4" stroke="#e8b29a"/><text x="292" y="84" fill="#c2572b" font-weight="700">C</text>
+            <rect x="318" y="62" width="44" height="34" rx="7" fill="#eeebf7" stroke="#b9afdc"/><text x="340" y="84" fill="#6b5ca5" font-weight="700">S</text>
+            <rect x="366" y="62" width="44" height="34" rx="7" fill="#eeebf7" stroke="#b9afdc"/><text x="388" y="84" fill="#6b5ca5" font-weight="700">S</text>
+            <rect x="414" y="62" width="44" height="34" rx="7" fill="#eeebf7" stroke="#b9afdc"/><text x="436" y="84" fill="#6b5ca5" font-weight="700">S</text>
+            <rect x="462" y="62" width="44" height="34" rx="7" fill="#eeebf7" stroke="#b9afdc"/><text x="484" y="84" fill="#6b5ca5" font-weight="700">S</text>
+          </g>
+        </g>
+        <g fill="#7b8394" font-size="11" text-anchor="middle">
+          <text x="148" y="112">0</text><text x="196" y="112">1</text><text x="244" y="112">2</text><text x="292" y="112">3</text>
+          <text x="340" y="112">4</text><text x="388" y="112">5</text><text x="436" y="112">6</text><text x="484" y="112">7</text>
+        </g>
+        <!-- mask_ctr -->
+        <text x="20" y="150" font-size="12.5" font-weight="700" fill="#2f6fb3">mask_ctr</text>
+        <g font-size="13" text-anchor="middle" class="mono">
+          <rect x="126" y="132" width="44" height="28" rx="6" fill="#2f6fb3"/><text x="148" y="151" fill="#fff">1</text>
+          <rect x="174" y="132" width="44" height="28" rx="6" fill="#2f6fb3"/><text x="196" y="151" fill="#fff">1</text>
+          <rect x="222" y="132" width="44" height="28" rx="6" fill="#f1f0eb"/><text x="244" y="151" fill="#b0ada4">0</text>
+          <rect x="270" y="132" width="44" height="28" rx="6" fill="#f1f0eb"/><text x="292" y="151" fill="#b0ada4">0</text>
+          <rect x="318" y="132" width="44" height="28" rx="6" fill="#2f6fb3"/><text x="340" y="151" fill="#fff">1</text>
+          <rect x="366" y="132" width="44" height="28" rx="6" fill="#2f6fb3"/><text x="388" y="151" fill="#fff">1</text>
+          <rect x="414" y="132" width="44" height="28" rx="6" fill="#2f6fb3"/><text x="436" y="151" fill="#fff">1</text>
+          <rect x="462" y="132" width="44" height="28" rx="6" fill="#2f6fb3"/><text x="484" y="151" fill="#fff">1</text>
+        </g>
+        <!-- mask_cvr -->
+        <text x="20" y="192" font-size="12.5" font-weight="700" fill="#c2572b">mask_cvr</text>
+        <g font-size="13" text-anchor="middle" class="mono">
+          <rect x="126" y="174" width="44" height="28" rx="6" fill="#f1f0eb"/><text x="148" y="193" fill="#b0ada4">0</text>
+          <rect x="174" y="174" width="44" height="28" rx="6" fill="#f1f0eb"/><text x="196" y="193" fill="#b0ada4">0</text>
+          <rect x="222" y="174" width="44" height="28" rx="6" fill="#c2572b"/><text x="244" y="193" fill="#fff">1</text>
+          <rect x="270" y="174" width="44" height="28" rx="6" fill="#c2572b"/><text x="292" y="193" fill="#fff">1</text>
+          <rect x="318" y="174" width="44" height="28" rx="6" fill="#c2572b"/><text x="340" y="193" fill="#fff">1</text>
+          <rect x="366" y="174" width="44" height="28" rx="6" fill="#c2572b"/><text x="388" y="193" fill="#fff">1</text>
+          <rect x="414" y="174" width="44" height="28" rx="6" fill="#c2572b"/><text x="436" y="193" fill="#fff">1</text>
+          <rect x="462" y="174" width="44" height="28" rx="6" fill="#c2572b"/><text x="484" y="193" fill="#fff">1</text>
+        </g>
+        <!-- 计算步骤 -->
+        <g font-size="12">
+          <rect x="20" y="228" width="486" height="86" rx="10" fill="#fbfaf7" stroke="#e4e2da"/>
+          <text x="36" y="252" fill="#1f2328">① logits = gate(x)　　<tspan fill="#7b8394">Linear(368 → 8)</tspan></text>
+          <text x="36" y="274" fill="#1f2328">② logits[mask = 0] = −∞　<tspan fill="#7b8394">屏蔽的专家 softmax 后权重恰为 0</tspan></text>
+          <text x="36" y="296" fill="#1f2328">③ rep = Σ softmax(logits)_k · expert_k(x)　<tspan fill="#7b8394">→ [B, 32]</tspan></text>
+        </g>
+      </svg>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">设计意图与实际口径</h3>
+      <p><b>专家排列</b>：下标 <code>[0, n_p)</code> 为倾向专属，<code>[n_p, n_p+n_c)</code> 为转化专属，其余为共享。主表 n_p=2、n_c=2、n_s=4，共 8 个，与 MMoE 的专家数一致。</p>
+      <p><b>为什么要隔开</b>：CTR 门控看不到转化专家，CVR 门控看不到倾向专家，于是 CTR 任务的梯度不会直接塑造 CVR 专属表征，对应 ESCM² 的「潜在独立」要求。共享专家仍然两边都用。</p>
+      <p><b>插补塔读 CVR 侧表征</b>：<code>imp_tower(reps["cvr"])</code>，与 CVR 塔同源但参数独立。</p>
+      <p><b>正交正则（C3）</b>：<code>u_p</code>、<code>u_c</code> 两组专属专家输出会单独返回，可用于列标准化后的互相关惩罚。主表 <code>orth_lambda=0</code>，<b>未启用</b>；λ=0.1 时 CTR 均值学不出来。</p>
+      <div class="callout">论文口径：主表没有单独做「解耦 vs 全共享」的消融，解耦本身贡献多少未知（第 6 章展望 3）。去 C3 只需改配置：<code>n_propensity=0, n_conversion=0, n_shared=8</code>。</div>
+    </div>
+  </div>
+</section>
+
+<!-- 06 塔与 wide -->
+<section id="towers">
+  <h2><span class="num">06</span>任务塔与 wide 直连</h2>
+  <p class="h2-sub">塔是普通 MLP；wide 把 6 个域的目标编码 logit 以固定权重直接加到 CTR 分数上，deep 只学残差。</p>
+  <div class="grid-fig">
+    <div class="figure" style="padding:18px">
+      <svg viewBox="0 0 520 300" style="min-width:0">
+        <text x="20" y="24" font-size="12.5" fill="#7b8394">CTR 头：final = deep + wide</text>
+        <!-- deep -->
+        <rect x="20" y="50" width="70" height="36" rx="8" fill="#e8f0fa" stroke="#9dbde3"/><text x="55" y="73" text-anchor="middle" font-size="12" class="mono">rep 32</text>
+        <path d="M90 68 H112" stroke="#2f6fb3" stroke-width="1.4" marker-end="url(#arC)"/>
+        <g font-size="11" text-anchor="middle" class="mono">
+          <rect x="114" y="52" width="56" height="32" rx="6" fill="#fff" stroke="#9dbde3"/><text x="142" y="72">64</text>
+          <rect x="182" y="52" width="56" height="32" rx="6" fill="#fff" stroke="#9dbde3"/><text x="210" y="72">32</text>
+          <rect x="250" y="52" width="56" height="32" rx="6" fill="#2f6fb3"/><text x="278" y="72" fill="#fff">1</text>
+        </g>
+        <path d="M170 68 H182 M238 68 H250" stroke="#9dbde3" stroke-width="1.4"/>
+        <text x="176" y="102" text-anchor="middle" font-size="10.5" fill="#7b8394">Linear + ReLU</text>
+        <text x="278" y="102" text-anchor="middle" font-size="10.5" fill="#2f6fb3">W=0, b=0</text>
+        <path d="M306 68 H352" stroke="#2f6fb3" stroke-width="1.4"/>
+        <text x="328" y="60" text-anchor="middle" font-size="11" class="mono" fill="#2f6fb3">deep</text>
+        <!-- wide -->
+        <g font-size="11" text-anchor="middle" class="mono">
+          <rect x="20" y="150" width="40" height="28" rx="6" fill="#faf2dc" stroke="#e3cf8e"/><text x="40" y="169">te₁</text>
+          <rect x="64" y="150" width="40" height="28" rx="6" fill="#faf2dc" stroke="#e3cf8e"/><text x="84" y="169">te₂</text>
+          <rect x="108" y="150" width="40" height="28" rx="6" fill="#faf2dc" stroke="#e3cf8e"/><text x="128" y="169">te₃</text>
+          <rect x="152" y="150" width="40" height="28" rx="6" fill="#faf2dc" stroke="#e3cf8e"/><text x="172" y="169">te₄</text>
+          <rect x="196" y="150" width="40" height="28" rx="6" fill="#faf2dc" stroke="#e3cf8e"/><text x="216" y="169">te₅</text>
+          <rect x="240" y="150" width="40" height="28" rx="6" fill="#faf2dc" stroke="#e3cf8e"/><text x="260" y="169">te₆</text>
+        </g>
+        <text x="150" y="200" text-anchor="middle" font-size="11" fill="#8a6a10">域 206 · 508 · 210 · 853 · 216 · 207</text>
+        <path d="M280 164 C330 164 330 110 360 82" stroke="#a07a12" stroke-width="1.4" fill="none" marker-end="url(#arW)"/>
+        <text x="322" y="150" font-size="11" class="mono" fill="#a07a12">× 1/6</text>
+        <circle cx="366" cy="68" r="14" fill="#fff" stroke="#a07a12" stroke-width="1.5"/><text x="366" y="73" text-anchor="middle" font-size="16" fill="#a07a12" font-weight="700">+</text>
+        <path d="M380 68 H420" stroke="#2f6fb3" stroke-width="1.8" marker-end="url(#arC)"/>
+        <text x="466" y="73" text-anchor="middle" font-size="12.5" class="mono" fill="#2f6fb3">ctr_logit</text>
+        <!-- 说明 -->
+        <rect x="20" y="226" width="486" height="60" rx="10" fill="#fbfaf7" stroke="#e4e2da"/>
+        <text x="36" y="250" font-size="12">训练前：deep ≡ 0 → ctr_logit 恰好等于 6 域加性基线</text>
+        <text x="36" y="272" font-size="12">训练中：w 冻结（buffer），deep 只学「加性基线之外」的残差</text>
+      </svg>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">wide 的三种模式</h3>
+      <div class="tbl" style="border:0">
+      <table>
+        <thead><tr><th>wide_mode</th><th>w 怎么来</th><th>状态</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">free</td><td>自由参数，初值 1/6</td><td>已证发散：一轮内 Σw 1.0→4.2，CTCVR 损失爆到 2.3e11（E37）</td></tr>
+          <tr><td class="mono"><b>frozen</b></td><td>固定 1/6，不参与优化</td><td><span class="tag t-wide">主表使用</span></td></tr>
+          <tr><td class="mono">softmax</td><td>softmax(θ)，θ 零初始化</td><td>frozen 的推广，Σw≡1</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p style="margin-top:14px"><b>主干模式</b>：<code>backbone=deep_wide</code>（主表）只给 CTR 头接 wide；<code>wide_only</code> 时 CTR / CVR / 插补三头都只走加性目标编码，deep 输出乘以零 buffer，结构保留但不接收梯度。</p>
+      <p><b>谁有 wide</b>：esmm、mmoe、uc_escm 都继承 <code>WideMixin</code>；<code>mlp_cvr</code> 收到 wide 直接报错，避免悄悄丢输入。</p>
+    </div>
+  </div>
+</section>
+
+<!-- 07 校准 -->
+<section id="calib">
+  <h2><span class="num">07</span>倾向校准 C1：T、α、τ 三个数</h2>
+  <p class="h2-sub">训练前在验证集上一次性拟合，训练中冻结。ẽ 由 CTR logit 换算，<b>detach</b>，不会让模型靠抬高 pCTR 来降低加权损失。</p>
+  <div class="figure">
+    <svg viewBox="0 0 1060 250" role="img" aria-label="校准流程">
+      <g filter="url(#sh)">
+        <rect x="20" y="70" width="150" height="90" rx="12" fill="#fff" stroke="#d3d0c6"/>
+        <rect x="230" y="70" width="200" height="90" rx="12" fill="#fff" stroke="#2f6fb3"/>
+        <rect x="490" y="70" width="230" height="90" rx="12" fill="#fff" stroke="#2f6fb3"/>
+        <rect x="780" y="70" width="260" height="90" rx="12" fill="#e8f0fa" stroke="#2f6fb3"/>
+      </g>
+      <text x="95" y="104" text-anchor="middle" font-size="14" font-weight="700">验证集</text>
+      <text x="95" y="126" text-anchor="middle" font-size="12" fill="#4a5160">CTR logit s 与点击 y</text>
+      <text x="95" y="145" text-anchor="middle" font-size="11" fill="#7b8394">训练前一次</text>
+
+      <text x="330" y="100" text-anchor="middle" font-size="14" font-weight="700" fill="#2f6fb3">① 温度 T</text>
+      <text x="330" y="122" text-anchor="middle" font-size="12" fill="#4a5160">在 [0.1, 20] 对数网格 200 点上</text>
+      <text x="330" y="140" text-anchor="middle" font-size="12" fill="#4a5160">最小化 NLL(σ(s/T), y)</text>
+
+      <text x="605" y="100" text-anchor="middle" font-size="14" font-weight="700" fill="#2f6fb3">② α → τ</text>
+      <text x="605" y="122" text-anchor="middle" font-size="12" fill="#4a5160">α ∈ {0.001, 0.005, 0.01, 0.05}</text>
+      <text x="605" y="140" text-anchor="middle" font-size="12" fill="#4a5160">τ = σ(s/T) 的 α 分位数</text>
+
+      <text x="910" y="100" text-anchor="middle" font-size="14" font-weight="700" fill="#2f6fb3">③ 训练时的 ẽ</text>
+      <text x="910" y="124" text-anchor="middle" font-size="13" class="mono" fill="#1f2328">ẽ = max(σ(s.detach()/T), τ)</text>
+      <text x="910" y="144" text-anchor="middle" font-size="11.5" fill="#4a5160">权重上界 1/τ：实测落在 79.5–256.3</text>
+
+      <path d="M170 115 H226" stroke="#8a8f99" stroke-width="1.6" marker-end="url(#ar)"/>
+      <path d="M430 115 H486" stroke="#2f6fb3" stroke-width="1.6" marker-end="url(#arC)"/>
+      <path d="M720 115 H776" stroke="#2f6fb3" stroke-width="1.6" marker-end="url(#arC)"/>
+
+      <rect x="490" y="182" width="230" height="52" rx="10" fill="#fbfaf7" stroke="#e4e2da"/>
+      <text x="605" y="203" text-anchor="middle" font-size="12" fill="#1f2328">选 α 的准则（越小越好）</text>
+      <text x="605" y="223" text-anchor="middle" font-size="12" class="mono" fill="#4a5160">ECE 比 + 0.5 × (1/ESS) 比</text>
+      <path d="M605 160 V180" stroke="#c4c1b8" stroke-dasharray="3 3"/>
+      <text x="330" y="40" text-anchor="middle" font-size="11.5" fill="#7b8394">只用普通 NLL，不加正样本权重</text>
+      <text x="605" y="40" text-anchor="middle" font-size="11.5" fill="#7b8394">两项都除以「不截断」时的参考值</text>
+      <text x="910" y="40" text-anchor="middle" font-size="11.5" fill="#7b8394">detach：梯度不经 ẽ 回到 CTR 塔</text>
+    </svg>
+  </div>
+  <div class="grid-2" style="margin-top:16px">
+    <div class="card">
+      <h3 style="margin-top:0">为什么这样选 α</h3>
+      <p>截断越松（α 越小），偏差越小，但低 ẽ 样本的权重越大、方差越大。准则把两头放在同一个尺度上：ECE 衡量校准误差；<code>1/ESS</code> 衡量 IPS 权重的方差，ESS 在<b>全曝光集</b>上按 <code>w = o/ẽ</code> 计算。</p>
+      <p>两处修复都写在代码注释里：一是量纲，两项各自除以「不截断」的参考值后才可相加；二是方差项原来只算点击样本，对 α 几乎不变，准则会退化成只看 ECE。</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">与结果的对应</h3>
+      <p>主表 <code>b5_te</code> 批的 15 个纠偏 run 中，12 个选在 α=0.005，2 个在 0.05，1 个在 0.001；实际 τ 在 0.0024–0.0109 之间。</p>
+      <p>密网格扫描显示 α 在平台区间内移动几乎不改变结果（第 5.6 节），所以论文只写「选中点在平台内」，不写「找到了内部最优」。</p>
+      <p><code>loss/*.yaml</code> 里的 <code>alpha</code>（如 ips 0.01、vrdr 0.005）只是校准关闭时的回退值，校准开启时被 <code>select_alpha</code> 覆盖。</p>
+    </div>
+  </div>
+</section>
+
+<!-- 08 损失层 -->
+<section id="loss">
+  <h2><span class="num">08</span>损失层：每一项在算什么</h2>
+  <p class="h2-sub">记 o = 是否点击，z = 是否转化（只在 o=1 时可见），δ = 逐样本的 CVR 交叉熵，δ̂ = 插补塔预测的 δ，N = 批大小（1024）。</p>
+
+  <div class="loss-grid">
+    <div class="loss ctr">
+      <h4>L_ctr · 点击率</h4>
+      <div class="where">causal.bce_logits · 全曝光空间</div>
+      <div class="formula"><var>L</var><sub>ctr</sub> = BCE( <var>s</var><sub>ctr</sub>, <var>o</var> )</div>
+      <p>CTR 塔用干净 logit 算，不受加噪实验影响。早停监控的就是 val 上的 CTR AUC。</p>
+    </div>
+    <div class="loss shr">
+      <h4>L_ctcvr · 点击且转化</h4>
+      <div class="where">causal.ctcvr_loss · 全曝光空间</div>
+      <div class="formula">log <var>p</var> = logσ(<var>a</var>) + logσ(<var>b</var>)<br>log(1−<var>p</var>) = log[ σ(−<var>a</var>) + σ(<var>a</var>)σ(−<var>b</var>) ]</div>
+      <p>标签是 o·z，概率是 pCTR·pCVR。pCTCVR 只有约 0.021%，直接相乘会下溢，所以用对数和形式。这一项是 ESMM 让 pCVR 在全空间受到约束的方式。</p>
+    </div>
+    <div class="loss cvr">
+      <h4>L_cvr · 朴素（mlp_cvr）</h4>
+      <div class="where">causal.naive_cvr_loss · 点击空间</div>
+      <div class="formula"><var>L</var> = Σ <var>o</var>·<var>δ</var> ／ Σ <var>o</var></div>
+      <p>只在点击样本上平均，等于假设「点击样本能代表全体曝光」，这正是样本选择偏差的来源。</p>
+    </div>
+    <div class="loss cvr">
+      <h4>L_cvr · IPS（逆倾向加权）</h4>
+      <div class="where">causal.ips_loss</div>
+      <div class="formula"><var>L</var> = (1/<var>N</var>) Σ <var>o</var>·<var>δ</var> ／ <var>ẽ</var></div>
+      <p>点击概率低的样本一旦被点击，权重 1/ẽ 就很大，用来补偿它在点击空间里被低估的比例。ẽ 准确时无偏，代价是方差大，所以必须截断。</p>
+    </div>
+    <div class="loss cvr">
+      <h4>L_cvr · DR（双重稳健）</h4>
+      <div class="where">causal.dr_loss · dr 与 vrdr 的 CVR 侧都用它</div>
+      <div class="formula"><var>L</var> = (1/<var>N</var>) Σ [ <var>δ̂</var> + <var>o</var>·(<var>δ</var> − <var>δ̂</var>) ／ <var>ẽ</var> ]</div>
+      <p>先对每条曝光用 δ̂ 插补损失，再在点击样本上用残差纠偏。ẽ 与 δ̂ 任一正确即无偏。<code>detach_imp=True</code>：这里的 δ̂ 不回传梯度，否则 δ̂ 会沿线性项无界漂移（E30 曾漂到 −1e12）。</p>
+    </div>
+    <div class="loss imp">
+      <h4>L_imp · DR 的插补目标</h4>
+      <div class="where">causal.imp_mse_loss</div>
+      <div class="formula"><var>L</var> = Σ <var>o</var>·(<var>δ</var><sub>detach</sub> − <var>δ̂</var>)² ／ Σ <var>o</var></div>
+      <p>插补塔在点击样本上拟合 CVR 塔的逐样本损失；δ 取 detach，插补目标不反过来推 CVR 塔。</p>
+    </div>
+    <div class="loss imp" style="grid-column: 1 / -1">
+      <h4>L_imp · VR-DR 的插补目标（C2，截断 / 自归一化 MRDR）</h4>
+      <div class="where">causal.vr_dr_loss · mrdr_weight</div>
+      <div class="formula">
+        <span class="lbl">MRDR 权重（截断）</span>
+        <var>w</var> = min( <var>o</var>·(1 − <var>ẽ</var>) ／ <var>ẽ</var>² , 30000 )<br>
+        <span class="lbl">自归一化 + γ 定标</span>
+        γ · <var>L</var><sub>imp</sub> = 0.2 × Σ <var>w</var>·(<var>δ</var><sub>detach</sub> − <var>δ̂</var>)² ／ Σ <var>w</var>
+      </div>
+      <p>与 DR 唯一的区别：插补塔不再等权拟合，而是按 MRDR 推导出的权重 (1−ẽ)/ẽ²，最小化 DR 估计量方差的上界。三处改造必须声明，论文不能写成「与原 MRDR 等价」：</p>
+      <div class="grid-3" style="margin-top:8px">
+        <div><span class="tag t-imp">截断</span><span style="font-size:13.5px;color:var(--ink-2)"> 1/ẽ² 尾部极重，单点 ẽ=4.9e-5 时权重 4.17e8；上界 3e4。主表 τ 正常，兜底未触发。</span></div>
+        <div><span class="tag t-imp">自归一化</span><span style="font-size:13.5px;color:var(--ink-2)"> 分母从点击数换成 Σw，把这一项从「Σw 量级」拉回「平方误差均值」量级（约 ×1/1000）。</span></div>
+        <div><span class="tag t-imp">γ = 0.2</span><span style="font-size:13.5px;color:var(--ink-2)"> 按探针让插补项占总损失约 20% 反推。γ 扫描（0.05–0.8）显示 CVR AUC 不敏感。</span></div>
+      </div>
+    </div>
+  </div>
+
+  <h3>SNIPS（敏感性分析用，不在主表）</h3>
+  <p>只把 IPS 的分母 N 换成 Σ(o/ẽ)：<code>L = Σ(o·δ/ẽ) / Σ(o/ẽ)</code>，对 ẽ 的整体尺度不敏感。10% 档 test 上与 IPS 无可检出差异。</p>
+
+  <h3>汇总</h3>
+  <div class="formula"><var>L</var><sub>total</sub> = 1.0·<var>L</var><sub>ctr</sub> + 1.0·<var>L</var><sub>ctcvr</sub> + 1.0·<var>L</var><sub>cvr</sub> + 1.0·<var>L</var><sub>imp</sub>　<span class="lbl" style="display:inline">（缺的项不加；VR-DR 的 γ 已乘在 L_imp 里）</span></div>
+  <p>主表 <code>loss.weighting=fixed</code>。代码里还保留了同方差不确定性加权（C4），但它会退化为 w ∝ 1/L：CTCVR 的权重顶到上界 403，约为 CTR 的 66 倍，破坏 CTR 排序，所以只作负结果写进第 5.10.1 节。</p>
+</section>
+
+<!-- 09 一次训练步 -->
+<section id="step">
+  <h2><span class="num">09</span>一次训练步：train.compute_losses</h2>
+  <p class="h2-sub">一个 batch 从前向到反传的顺序。</p>
+  <div class="figure">
+    <svg viewBox="0 0 1060 170" role="img" aria-label="训练步">
+      <g font-size="15" text-anchor="middle">
+        <g filter="url(#sh)">
+          <rect x="10" y="40" width="150" height="80" rx="12" fill="#fff" stroke="#d3d0c6"/>
+          <rect x="190" y="40" width="160" height="80" rx="12" fill="#fff" stroke="#d3d0c6"/>
+          <rect x="380" y="40" width="170" height="80" rx="12" fill="#e8f0fa" stroke="#9dbde3"/>
+          <rect x="580" y="40" width="190" height="80" rx="12" fill="#fbece4" stroke="#e8b29a"/>
+          <rect x="800" y="40" width="120" height="80" rx="12" fill="#fff" stroke="#d3d0c6"/>
+          <rect x="950" y="40" width="100" height="80" rx="12" fill="#1f2328"/>
+        </g>
+        <text x="85" y="72" font-weight="700">① 取 batch</text>
+        <text x="85" y="94" font-size="13" fill="#4a5160">ids · te · click · conv</text>
+        <text x="85" y="110" font-size="12.5" fill="#7b8394">bs = 1024</text>
+        <text x="270" y="72" font-weight="700">② 前向</text>
+        <text x="270" y="94" font-size="13" fill="#4a5160">ctr · cvr · imp · extras</text>
+        <text x="270" y="110" font-size="12.5" fill="#7b8394">统一输出契约</text>
+        <text x="465" y="72" font-weight="700" fill="#2f6fb3">③ 算 ẽ</text>
+        <text x="465" y="94" font-size="13" fill="#4a5160">用冻结的 T、τ</text>
+        <text x="465" y="110" font-size="12.5" fill="#7b8394">detach</text>
+        <text x="675" y="72" font-weight="700" fill="#c2572b">④ 按 loss.name 组装</text>
+        <text x="675" y="94" font-size="13" fill="#4a5160">ctr · ctcvr · cvr · imp</text>
+        <text x="675" y="110" font-size="12.5" fill="#7b8394">见第 08 节</text>
+        <text x="860" y="72" font-weight="700">⑤ 加权求和</text>
+        <text x="860" y="94" font-size="13" fill="#4a5160">fixed，全 1.0</text>
+        <text x="860" y="110" font-size="12.5" fill="#7b8394">orth_λ = 0</text>
+        <text x="1000" y="78" font-weight="700" fill="#fff">⑥ 反传</text>
+        <text x="1000" y="98" font-size="13" fill="#c9ccd2">Adam 1e-3</text>
+      </g>
+      <g stroke="#8a8f99" stroke-width="1.6">
+        <path d="M160 80 H186" marker-end="url(#ar)"/><path d="M350 80 H376" marker-end="url(#ar)"/>
+        <path d="M550 80 H576" marker-end="url(#ar)"/><path d="M770 80 H796" marker-end="url(#ar)"/>
+        <path d="M920 80 H946" marker-end="url(#ar)"/>
+      </g>
+      <text x="530" y="152" text-anchor="middle" font-size="13.5" fill="#7b8394">每轮结束在 val 上评估 CTR AUC；patience 2、min_delta 1e-4，恢复最佳轮权重。主表全部 run 的最佳轮都是第 1 轮。</text>
+    </svg>
+  </div>
+</section>
+
+<!-- 10 超参与参数量 -->
+<section id="params">
+  <h2><span class="num">10</span>超参与参数量</h2>
+  <p class="h2-sub">参数量只计 embedding 之外的部分（embedding 表大小取决于各域词表，六个配置相同）。按 368 维输入逐层手算。</p>
+  <div class="grid-2">
+    <div class="tbl">
+      <table>
+        <thead><tr><th>项</th><th>取值</th><th>出处</th></tr></thead>
+        <tbody>
+          <tr><td>特征域 / embedding 维</td><td>23 / 16（共 368 维）</td><td class="mono">model/*.yaml</td></tr>
+          <tr><td>专家</td><td>两层 MLP，368→32→32</td><td class="mono">experts.py</td></tr>
+          <tr><td>UC-ESCM 专家分组</td><td>倾向 2 · 转化 2 · 共享 4</td><td class="mono">uc_escm.yaml</td></tr>
+          <tr><td>MMoE 专家</td><td>8 个全共享</td><td class="mono">mmoe.yaml</td></tr>
+          <tr><td>塔隐层</td><td>64→32；MMoE 为 32</td><td class="mono">model/*.yaml</td></tr>
+          <tr><td>wide</td><td>6 域，frozen 1/6，只接 CTR</td><td class="mono">b5_full.yaml</td></tr>
+          <tr><td>优化器 / 学习率</td><td>Adam / 1e-3</td><td class="mono">config.yaml</td></tr>
+          <tr><td>批大小 / 最多轮次</td><td>1024 / 8</td><td class="mono">b5_full.yaml</td></tr>
+          <tr><td>早停</td><td>val CTR AUC，patience 2，min_delta 1e-4</td><td class="mono">b5_full.yaml</td></tr>
+          <tr><td>损失权重</td><td>fixed，四项均 1.0</td><td class="mono">b5_full.yaml</td></tr>
+          <tr><td>VR-DR</td><td>γ 0.2 · cap 3e4 · 自归一化 · detach_imp</td><td class="mono">loss/vrdr.yaml</td></tr>
+          <tr><td>种子</td><td>0–4</td><td>主表</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">非 embedding 参数量</h3>
+      <div class="bar-row"><span>mlp_cvr</span><div class="bar-track"><span style="width:20.0%;background:var(--cvr)"></span></div><span class="mono" style="text-align:right">25,729</span></div>
+      <div class="bar-row"><span>esmm</span><div class="bar-track"><span style="width:20.0%;background:var(--ctr)"></span><span style="width:20.0%;background:var(--cvr)"></span></div><span class="mono" style="text-align:right">51,458</span></div>
+      <div class="bar-row"><span>mmoe</span><div class="bar-track"><span style="width:80.0%;background:var(--shr)"></span><span style="width:4.6%;background:#9d94c4"></span><span style="width:0.85%;background:var(--ctr)"></span><span style="width:0.85%;background:var(--cvr)"></span></div><span class="mono" style="text-align:right">110,994</span></div>
+      <div class="bar-row"><span>uc_escm</span><div class="bar-track"><span style="width:80.0%;background:var(--shr)"></span><span style="width:4.6%;background:#9d94c4"></span><span style="width:3.3%;background:var(--ctr)"></span><span style="width:3.3%;background:var(--cvr)"></span><span style="width:3.3%;background:var(--imp)"></span></div><span class="mono" style="text-align:right">121,491</span></div>
+      <div class="legend">
+        <span><i style="background:var(--shr)"></i>专家（8 × 12,864）</span>
+        <span><i style="background:#9d94c4"></i>门控（2 × 2,952）</span>
+        <span><i style="background:var(--ctr)"></i>CTR 塔</span>
+        <span><i style="background:var(--cvr)"></i>CVR 塔</span>
+        <span><i style="background:var(--imp)"></i>插补塔</span>
+      </div>
+      <p style="font-size:13px;color:var(--ink-3);margin-top:14px">条长按 128,640 = 10 × 12,864 归一。esmm 与 mlp_cvr 的塔直接读 368 维，单塔 25,729；mmoe 塔读 32 维、只有一层隐层，单塔 1,089；uc_escm 塔 32→64→32→1，单塔 4,225。wide 为 frozen buffer，不计参数。</p>
+    </div>
+  </div>
+</section>
+
+<!-- 11 守卫 -->
+<section id="guards">
+  <h2><span class="num">11</span>代码里的守卫：每一条都对应一次真实事故</h2>
+  <p class="h2-sub">这些写法看起来多余，删掉任何一条都会复现一个已经记在 12 号里的问题。</p>
+  <div class="card" style="padding:8px 24px">
+    <div class="guard"><div class="gi">1</div><div><div class="gt">ẽ 默认 detach</div><div class="gd"><code>propensity_score(detach=True)</code>。不 detach 时，模型可以靠抬高 pCTR 把 1/ẽ 压小，从而降低加权损失，等于作弊。</div></div></div>
+    <div class="guard"><div class="gi">2</div><div><div class="gt">插补输出 softplus + 上限 20</div><div class="gd">δ̂ 拟合的是逐样本 BCE，物理上非负且有上界。不加约束时 DR 的线性项让它无界漂移，E30 曾漂到 −1e12，CVR 塔坍缩。</div></div></div>
+    <div class="guard"><div class="gi">3</div><div><div class="gt">DR 里的 δ̂ 默认 detach</div><div class="gd"><code>detach_imp=True</code>。消融显示开关它的偏差差 5.5e-4、MSE 差 1e-6，边际贡献约为零；关掉反而有漂移风险。</div></div></div>
+    <div class="guard"><div class="gi">4</div><div><div class="gt">MRDR 权重截断与 cap 计数</div><div class="gd">未截断时权重最大 4.17e8、ESS 跌到 12.75、插补项占总损失 99.90%。<code>w_cap_hits</code> 逐轮落盘，「兜底未触发」是可核对的事实，不是假设。</div></div></div>
+    <div class="guard"><div class="gi">5</div><div><div class="gt">CTR 塔末层零初始化</div><div class="gd">接 wide 时，训练前 CTR 分数必须恰好等于 6 域加性基线，这是接线正确的判据（epoch 0 的 CTR AUC = 0.571012）。</div></div></div>
+    <div class="guard"><div class="gi">6</div><div><div class="gt">wide 权重冻结</div><div class="gd">自由的 w 会在未标准化的目标编码上自由缩放，出现负权重，属于过拟合（5.10.2）。主表一律 frozen。</div></div></div>
+    <div class="guard"><div class="gi">7</div><div><div class="gt">不确定性加权的 log_var 截断在 ±6</div><div class="gd">无约束时 log_var 漂到 −24.9，权重达到 6.5e10，训练发散（E37/E38）。主表已改用 fixed。</div></div></div>
+    <div class="guard"><div class="gi">8</div><div><div class="gt">CTCVR 用对数和形式</div><div class="gd">pCTCVR ≈ 0.021%，直接相乘再取对数会数值下溢，导致损失为 inf 或 nan。</div></div></div>
+    <div class="guard"><div class="gi">9</div><div><div class="gt">温度只用普通 NLL</div><div class="gd">加正样本权重会把 T 拉到 5.57，预测均值升到 0.23、PCOC 变成 5.6。温度只能调形状，不能修均值。</div></div></div>
+    <div class="guard"><div class="gi">10</div><div><div class="gt">缺输入就报错，不静默退回</div><div class="gd">mlp_cvr 收到 wide、vrdr 用了没有插补塔的模型、真值倾向缺列等情况都直接抛异常，避免两组实验悄悄变成同一个实验。</div></div></div>
+  </div>
+</section>
+
+<footer>
+  依据仓库当前代码绘制：src/models/{base,baselines,experts,towers,uc_escm}.py、src/losses/{causal,weighting,regularizer}.py、src/calibration/temperature.py、src/features/embedding.py、src/train.py（compute_losses）、configs/{model,loss,exp}。实验数字取自 12 号执行结果记录与第 5 章。参数量为按层手算的非 embedding 部分。
+</footer>
+
+</main>
+</div>
+</body>
+</html>
